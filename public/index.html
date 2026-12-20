@@ -18,7 +18,8 @@
                 <button onclick="openModal('rules-modal')">İpucu</button>
                 <button onclick="openModal('scorecard-modal')">Puan Tablosu</button>
                 <button onclick="openModal('rules-modal')">Nasıl Oynanır</button>
-                <button onclick="startNewGame()">Yeni Oyun</button>
+                <button onclick="openModal('new-game-modal')">Yeni Oyun</button>
+                <button id="sound-toggle" onclick="toggleSound()">Ses: Açık</button>
             </nav>
         </header>
 
@@ -58,16 +59,25 @@
         </div>
     </div>
 
+    <div id="new-game-modal" class="modal" style="display:none;">
+        <div class="modal-content">
+            <h2>Yeni Oyun</h2>
+            <button onclick="startNewGame(20)">Tam Oyun (20 El)</button>
+            <button onclick="startNewGame(8)">Hızlı Oyun (8 El)</button>
+            <button onclick="closeModal('new-game-modal')">İptal</button>
+        </div>
+    </div>
+
     <div id="scorecard-modal" class="modal" style="display:none;">
         <div class="modal-content">
             <h2>Puan Tablosu</h2>
-            <table id="score-table">
+            <table id="score-table" style="width:100%; color:white; border-collapse: collapse;">
                 <thead><tr><th>Oyuncu</th><th>Puan</th></tr></thead>
                 <tbody>
-                    <tr><td>Siz</td><td>0</td></tr>
-                    <tr><td>Bot Batı</td><td>0</td></tr>
-                    <tr><td>Bot Kuzey</td><td>0</td></tr>
-                    <tr><td>Bot Doğu</td><td>0</td></tr>
+                    <tr><td>Siz</td><td id="score-you">0</td></tr>
+                    <tr><td>Bot Batı</td><td id="score-west">0</td></tr>
+                    <tr><td>Bot Kuzey</td><td id="score-north">0</td></tr>
+                    <tr><td>Bot Doğu</td><td id="score-east">0</td></tr>
                 </tbody>
             </table>
             <button onclick="closeModal('scorecard-modal')">Kapat</button>
@@ -75,9 +85,14 @@
     </div>
 
     <div id="rules-modal" class="modal" style="display:none;">
-        <div class="modal-content">
+        <div class="modal-content" style="max-width: 600px; text-align: left;">
             <h2>Nasıl Oynanır</h2>
-            <p>King, 4 oyuncu ile oynanan bir strateji oyunudur...</p>
+            <p>King, 4 oyuncu ile oynanan bir strateji oyunudur. 52 kartlık deste ile oynanır.</p>
+            <ul>
+                <li><strong>Ceza Kontratları:</strong> El Almaz, Kupa Almaz, Erkek Almaz, Kız Almaz, Rıfkı, Son İki.</li>
+                <li><strong>Koz Kontratları:</strong> Maça, Kupa, Karo, Sinek.</li>
+                <li><strong>Kurallar:</strong> Renk takibi zorunludur. Koz oyunlarında koz kırılmadan koz atılamaz. Üste çıkma ve koz çakma kuralları geçerlidir.</li>
+            </ul>
             <button onclick="closeModal('rules-modal')">Kapat</button>
         </div>
     </div>
