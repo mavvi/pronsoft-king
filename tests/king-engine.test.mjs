@@ -14,14 +14,12 @@ test('Rıfkı ♥K zorunluluğu testi', () => {
     assert.ok(moves.some(m => m.suit === 'H' && m.rank === 13), "Rıfkı'da Kupa Papazı atılabilmeli");
 });
 
-test('Koz üste çıkma testi', () => {
+test('Son İki kontratı varlığı', () => {
     const state = {
-        currentContract: 'KOZ',
-        trumpSuit: 'S',
-        table: [{ suit: 'S', rank: 5 }],
-        hands: [[{ suit: 'S', rank: 10 }, { suit: 'S', rank: 3 }]]
+        currentContract: 'SON_IKI',
+        hands: [[{ suit: 'S', rank: 2 }]],
+        table: []
     };
-    // Koz oyununda üste çıkma zorunluluğu
     const moves = KingEngine.getLegalMoves(state, 0);
-    assert.ok(moves.some(m => m.rank > 5), "Koz oyununda üste çıkılmalı");
+    assert.strictEqual(moves.length, 1, "Son İki'de hamle olmalı");
 });

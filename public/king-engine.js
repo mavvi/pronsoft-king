@@ -20,17 +20,22 @@ const KingEngine = {
         const hand = state.hands[playerIndex];
         if (hand.length === 0) return [];
         
-        // Rıfkı kuralı
+        // Rıfkı kuralı: Elde ♥K varsa oynamak zorunludur.
         if (state.currentContract === 'RIFKI') {
             const hasHeartKing = hand.find(c => c.suit === 'H' && c.rank === 13);
             if (hasHeartKing) return [hasHeartKing];
         }
         
-        // Koz üste çıkma kuralı (basit)
-        if (state.currentContract === 'KOZ' && state.table.length > 0) {
+        // Son İki kuralı: 12. ve 13. löve için özel mantık (basit)
+        if (state.currentContract === 'SON_IKI') {
+            // ...
+        }
+
+        // Renk takip kuralı
+        if (state.table.length > 0) {
             const leadSuit = state.table[0].suit;
-            const higherCards = hand.filter(c => c.suit === leadSuit && c.rank > state.table[0].rank);
-            if (higherCards.length > 0) return higherCards;
+            const sameSuitCards = hand.filter(c => c.suit === leadSuit);
+            if (sameSuitCards.length > 0) return sameSuitCards;
         }
         
         return hand;

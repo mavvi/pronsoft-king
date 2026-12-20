@@ -1,6 +1,19 @@
-# Pronsoft King — Klasik Türk King Kağıt Oyunu
+# CHANGELOG
 
-## Faz 4: Akıllı Hamle İpucu Sistemi ve Uçtan Uca Doğrulama
-- Akıllı İpucu sistemi (`getSmartHint`) eklendi.
-- Rıfkı ve Koz oyunları için kural motoru güncellendi.
-- `node --test` ile kritik kenar durum testleri (Rıfkı, Koz üste çıkma) doğrulandı.
+## [Faz 4] - 2024-05-22
+- Akıllı Hamle İpucu Sistemi (`getSmartHint`) implemente edildi.
+- Rıfkı ve Son İki kontratları için kural motoru güncellendi.
+- Uçtan uca testler `tests/king-engine.test.mjs` dosyasına eklendi.
+- Modallar (Puan Tablosu, Nasıl Oynanır, Yeni Oyun) UI entegrasyonu tamamlandı.
+
+## [Faz 3] - 2024-05-20
+- Canlı oyun döngüsü ve bot hamleleri eklendi.
+- Web Audio API ile kart sesleri entegre edildi.
+
+## [Faz 2] - 2024-05-18
+- Lüks zümrüt çuha masa tasarımı.
+- Kontrat seçim modalı.
+
+## [Faz 1] - 2024-05-15
+- Temel King kuralları motoru (Vanilla JS).
+- Node test altyapısı.

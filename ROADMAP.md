@@ -11,3 +11,7 @@ Zümrüt çuha masa, 4 oyuncu koltuğu (Siz, Bot Batı, Bot Kuzey, Bot Doğu), o
 ## Faz 3 — Canlı Oyun Döngüsü, Bot Hamleleri, Puan Tablosu & Kurallar Rehberi — tamamlandı
 
 Tam oynanabilir el döngüsü, botların sırayla kart atması, löve toplama, el sonu özeti, 20 el Puan Tablosu modalı, Nasıl Oynanır rehberi, Yeni Oyun ve Web Audio ses efektleri.
+
+## Faz 4 — Akıllı Hamle İpucu Sistemi, Uçtan Uca Doğrulama & Dokümantasyon — tamamlandı
+
+İpucu butonu (en iyi hamleyi vurgulama ve kısa Türkçe gerekçe), kapsamlı birim testleri ve README/CHANGELOG/ROADMAP dokümantasyonu.
