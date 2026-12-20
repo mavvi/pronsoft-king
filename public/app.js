@@ -34,13 +34,15 @@ function selectContract(type) {
     playRound();
 }
 
-function playRound() {
-    console.log("El başlıyor...");
-    // Bot hamlelerini simüle et
-    setTimeout(() => botMove('Batı'), 450);
-    setTimeout(() => botMove('Kuzey'), 900);
-    setTimeout(() => botMove('Doğu'), 1350);
+function getHint() {
+    // gameState'in global veya erişilebilir olduğunu varsayıyoruz
+    const hint = KingEngine.getSmartHint(window.gameState, 0);
+    if (hint.card) {
+        alert(`İpucu: ${hint.message}`);
+        // Burada kartı vurgulama mantığı eklenebilir
+    }
 }
+
 
 function botMove(botName) {
     playSound('card');
