@@ -1,19 +1,20 @@
-import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import assert from 'node:assert';
 import '../public/king-engine.js';
 
 const { KingEngine } = globalThis;
 
-// Test 1: Deck Creation
-const deck = KingEngine.createDeck();
-assert.strictEqual(deck.length, 52);
+test('Deste 52 kart olmalı', () => {
+    const deck = KingEngine.createDeck();
+    assert.strictEqual(deck.length, 52);
+});
 
-// Test 2: Legal Moves (Simple)
-const state = {
-    hands: [[{ suit: 'S', value: 10 }, { suit: 'H', value: 5 }]],
-    currentTrick: [{ suit: 'S', value: 2 }]
-};
-const legal = KingEngine.getLegalMoves(state, 0);
-assert.strictEqual(legal.length, 1);
-assert.strictEqual(legal[0].suit, 'S');
-
-console.log("All tests passed!");
+test('Geçerli hamle kuralı: Aynı renkten varsa atmak zorunlu', () => {
+    const hand = [
+        { suit: 'S', rank: 10 },
+        { suit: 'H', rank: 5 }
+    ];
+    const legalMoves = KingEngine.getLegalMoves(hand, 'S', 'EL_ALMAZ');
+    assert.strictEqual(legalMoves.length, 1);
+    assert.strictEqual(legalMoves[0].suit, 'S');
+});

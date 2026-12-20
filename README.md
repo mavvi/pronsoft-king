@@ -1,3 +1,6 @@
 # Pronsoft King
 
-- [x] Phase 1: Çekirdek King Kuralları, Deste & Bot Motoru
+- [x] public/index.html
+- [x] public/styles.css
+- [x] public/king-engine.js
+- [x] tests/king-engine.test.mjs
