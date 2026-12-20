@@ -36,16 +36,25 @@
         </div>
     </div>
 
-    <div id="contract-modal">
-        <h2>Kontrat Seçimi</h2>
-        <div class="contract-options">
-            <button onclick="selectContract('EL_ALMAZ')">El Almaz</button>
-            <button onclick="selectContract('KUPA_ALMAZ')">Kupa Almaz</button>
-            <button onclick="selectContract('ERKEK_ALMAZ')">Erkek Almaz</button>
-            <button onclick="selectContract('KIZ_ALMAZ')">Kız Almaz</button>
-            <button onclick="selectContract('RIFKI')">Rıfkı</button>
-            <button onclick="selectContract('SON_IKI')">Son İki</button>
-            <button onclick="selectContract('KOZ')">Koz</button>
+    <div id="contract-modal" class="modal">
+        <div class="modal-content">
+            <h2>Kontrat Seçimi</h2>
+            <div id="quota-tracker">Kalan Haklarınız: ...</div>
+            <div class="contract-options">
+                <button onclick="selectContract('EL_ALMAZ')">El Almaz</button>
+                <button onclick="selectContract('KUPA_ALMAZ')">Kupa Almaz</button>
+                <button onclick="selectContract('ERKEK_ALMAZ')">Erkek Almaz</button>
+                <button onclick="selectContract('KIZ_ALMAZ')">Kız Almaz</button>
+                <button onclick="selectContract('RIFKI')">Rıfkı</button>
+                <button onclick="selectContract('SON_IKI')">Son İki</button>
+                <div class="trump-options">
+                    <button onclick="selectContract('KOZ_SPADE')">♠ Maça</button>
+                    <button onclick="selectContract('KOZ_HEART')">♥ Kupa</button>
+                    <button onclick="selectContract('KOZ_DIAMOND')">♦ Karo</button>
+                    <button onclick="selectContract('KOZ_CLUB')">♣ Sinek</button>
+                </div>
+            </div>
+            <div id="ai-recommendation" class="badge">Öneri: Rıfkı</div>
         </div>
     </div>
 

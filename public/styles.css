@@ -67,14 +67,40 @@ header {
 .card.red { color: red; }
 .card.black { color: black; }
 
-#contract-modal {
+.modal {
     position: absolute;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    background: #fff;
+    background: #fdf6e3;
     color: #333;
     padding: 30px;
     border-radius: 15px;
-    display: none;
+    border: 5px solid #d4af37;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    z-index: 1000;
+}
+
+.contract-options {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-top: 20px;
+}
+
+.trump-options {
+    grid-column: span 3;
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 10px;
+}
+
+.badge {
+    background: #d4af37;
+    color: white;
+    padding: 5px 10px;
+    border-radius: 5px;
+    display: inline-block;
+    margin-top: 15px;
 }
