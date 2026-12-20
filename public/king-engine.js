@@ -1,4 +1,13 @@
 const KingEngine = {
+    CONTRACTS: {
+        EL_ALMAZ: 'EL_ALMAZ',
+        KUPA_ALMAZ: 'KUPA_ALMAZ',
+        ERKEK_ALMAZ: 'ERKEK_ALMAZ',
+        KIZ_ALMAZ: 'KIZ_ALMAZ',
+        RIFKI: 'RIFKI',
+        SON_IKI: 'SON_IKI',
+        KOZ: 'KOZ'
+    },
     createDeck: () => {
         const suits = ['S', 'H', 'D', 'C'];
         const deck = [];
