@@ -7,9 +7,11 @@ Klasik Türk King iskambil kağıdı oyunu. 4 oyuncu (1 İnsan + 3 Bot) ile oyna
 - 6 farklı ceza kontratı: El Almaz, Kupa Almaz, Erkek Almaz, Kız Almaz, Rıfkı, Son İki.
 - 4 farklı koz kontratı: Maça, Kupa, Karo, Sinek.
 - Katı kural motoru: Üste çıkma, koz çakma, renk takibi.
-- Akıllı botlar.
+- Akıllı botlar (Batı, Kuzey, Doğu).
 - %100 Türkçe arayüz.
-- Lüks zümrüt çuha masa tasarımı ve interaktif kontrat seçim modalı.
+- Lüks zümrüt çuha masa tasarımı.
+- İnteraktif Kontrat Seçim Modalı, Puan Tablosu, Nasıl Oynanır rehberi ve Yeni Oyun döngüsü.
+- Web Audio API ile kart ses efektleri.
 
 ## Kurulum
 Bu proje saf HTML5, CSS3 ve Vanilla ES6 JavaScript kullanır. Harici bağımlılık gerektirmez.
@@ -21,3 +23,4 @@ Bu proje saf HTML5, CSS3 ve Vanilla ES6 JavaScript kullanır. Harici bağımlıl
 ## Fazlar
 - **Faz 1**: Çekirdek King Kuralları, Deste & Bot Motoru (Tamamlandı)
 - **Faz 2**: Lüks Masa Tasarımı, İskambil Kartları & Kontrat Seçim Ekranı (Tamamlandı)
+- **Faz 3**: Canlı Oyun Döngüsü, Bot Hamleleri, Puan Tablosu & Kurallar Rehberi (Tamamlandı)

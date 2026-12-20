@@ -7,3 +7,7 @@
 ## Faz 2 — Lüks Masa Tasarımı, İskambil Kartları & Kontrat Seçim Ekranı — tamamlandı
 
 Zümrüt çuha masa, 4 oyuncu koltuğu (Siz, Bot Batı, Bot Kuzey, Bot Doğu), ortada 4 yönlü löve alanı, gerçekçi ♠♥♦♣ iskambil kartları ve 6 Ceza + 4 Koz kontrat seçim modalı.
+
+## Faz 3 — Canlı Oyun Döngüsü, Bot Hamleleri, Puan Tablosu & Kurallar Rehberi — tamamlandı
+
+Tam oynanabilir el döngüsü, botların sırayla kart atması, löve toplama, el sonu özeti, 20 el Puan Tablosu modalı, Nasıl Oynanır rehberi, Yeni Oyun ve Web Audio ses efektleri.

@@ -15,3 +15,9 @@
 - Kontrat seçim modalı ve tüm kontrat butonları (El Almaz, Kupa Almaz, Erkek Almaz, Kız Almaz, Rıfkı, Son İki, Koz) entegre edildi.
 - UI kontrolcüsü (`app.js`) ve kart render mekanizması güncellendi.
 - Faz tamamlandı.
+
+## Faz 3: Canlı Oyun Döngüsü, Bot Hamleleri, Puan Tablosu & Kurallar Rehberi (2026-12-22)
+- Canlı löve döngüsü ve bot hamleleri (450ms gecikmeli) entegre edildi.
+- Puan Tablosu Modalı, Nasıl Oynanır rehberi ve Yeni Oyun döngüsü eklendi.
+- Web Audio API ile kart ses efektleri eklendi.
+- Faz tamamlandı.
