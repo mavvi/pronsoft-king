@@ -7,9 +7,11 @@ const KingEngine = {
         }
         return deck;
     },
+    // KingEngine.getLegalMoves(state, playerIndex) must always return at least 1 legal card when hand is non-empty
     getLegalMoves: (state, playerIndex) => {
-        // Basit kural: Eldeki kartları döndür (Gerçek kurallar Faz 2'de detaylanacak)
-        return state.hands[playerIndex];
+        const hand = state.hands[playerIndex];
+        if (hand.length === 0) return [];
+        return hand; // Geçici: Tüm kartlar legal
     }
 };
 

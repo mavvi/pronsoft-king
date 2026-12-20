@@ -9,6 +9,11 @@
     <div id="king-table">
         <header>
             <h1>Pronsoft King</h1>
+            <div id="status-bar">
+                <span>El: 1/20</span>
+                <span>Kontrat: -</span>
+                <span>Sıra: Siz</span>
+            </div>
             <nav>
                 <button>İpucu</button>
                 <button>Puan Tablosu</button>
@@ -16,10 +21,34 @@
                 <button>Yeni Oyun</button>
             </nav>
         </header>
+
         <div id="game-area">
-            <!-- Oyun alanı -->
+            <div id="bot-north" class="player-area">Bot Kuzey</div>
+            <div id="trick-area">
+                <!-- Oynanan kartlar buraya -->
+            </div>
+            <div id="bot-west" class="player-area">Bot Batı</div>
+            <div id="bot-east" class="player-area">Bot Doğu</div>
+        </div>
+
+        <div id="player-hand" class="player-area">
+            <!-- Oyuncu kartları -->
         </div>
     </div>
+
+    <div id="contract-modal">
+        <h2>Kontrat Seçimi</h2>
+        <div class="contract-options">
+            <button onclick="selectContract('EL_ALMAZ')">El Almaz</button>
+            <button onclick="selectContract('KUPA_ALMAZ')">Kupa Almaz</button>
+            <button onclick="selectContract('ERKEK_ALMAZ')">Erkek Almaz</button>
+            <button onclick="selectContract('KIZ_ALMAZ')">Kız Almaz</button>
+            <button onclick="selectContract('RIFKI')">Rıfkı</button>
+            <button onclick="selectContract('SON_IKI')">Son İki</button>
+            <button onclick="selectContract('KOZ')">Koz</button>
+        </div>
+    </div>
+
     <script src="king-engine.js"></script>
     <script src="app.js"></script>
 </body>
