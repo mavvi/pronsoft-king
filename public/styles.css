@@ -1,0 +1,11 @@
+#king-table {
+    background-color: #006400;
+    color: white;
+    padding: 20px;
+    text-align: center;
+    font-family: sans-serif;
+    min-height: 100vh;
+}
+
+h1 { color: #ffd700; }
+#controls button { margin: 5px; padding: 10px; cursor: pointer; }
