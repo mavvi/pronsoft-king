@@ -2,27 +2,15 @@ const KingEngine = {
     createDeck: () => {
         const suits = ['S', 'H', 'D', 'C'];
         const deck = [];
-        for (let suit of suits) {
-            for (let rank = 2; rank <= 14; rank++) {
-                deck.push({ suit, rank });
-            }
+        for (let s of suits) {
+            for (let r = 2; r <= 14; r++) deck.push({ suit: s, rank: r });
         }
         return deck;
     },
-    shuffle: (deck) => {
-        for (let i = deck.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [deck[i], deck[j]] = [deck[j], deck[i]];
-        }
-        return deck;
-    },
-    getLegalMoves: (hand, leadSuit, contract) => {
-        if (!leadSuit) return hand;
-        const sameSuit = hand.filter(card => card.suit === leadSuit);
-        return sameSuit.length > 0 ? sameSuit : hand;
+    getLegalMoves: (state, playerIndex) => {
+        // Basit kural: Eldeki kartları döndür (Gerçek kurallar Faz 2'de detaylanacak)
+        return state.hands[playerIndex];
     }
 };
 
-if (typeof globalThis !== "undefined") {
-    globalThis.KingEngine = KingEngine;
-}
+globalThis.KingEngine = KingEngine;
