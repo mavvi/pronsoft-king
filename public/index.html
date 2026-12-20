@@ -15,10 +15,10 @@
                 <span>Sıra: Siz</span>
             </div>
             <nav>
-                <button>İpucu</button>
-                <button>Puan Tablosu</button>
-                <button>Nasıl Oynanır</button>
-                <button>Yeni Oyun</button>
+                <button onclick="openModal('rules-modal')">İpucu</button>
+                <button onclick="openModal('scorecard-modal')">Puan Tablosu</button>
+                <button onclick="openModal('rules-modal')">Nasıl Oynanır</button>
+                <button onclick="startNewGame()">Yeni Oyun</button>
             </nav>
         </header>
 
@@ -58,6 +58,41 @@
         </div>
     </div>
 
+    <div id="scorecard-modal" class="modal" style="display:none;">
+        <div class="modal-content">
+            <h2>Puan Tablosu</h2>
+            <table id="score-table">
+                <thead><tr><th>Oyuncu</th><th>Puan</th></tr></thead>
+                <tbody>
+                    <tr><td>Siz</td><td>0</td></tr>
+                    <tr><td>Bot Batı</td><td>0</td></tr>
+                    <tr><td>Bot Kuzey</td><td>0</td></tr>
+                    <tr><td>Bot Doğu</td><td>0</td></tr>
+                </tbody>
+            </table>
+            <button onclick="closeModal('scorecard-modal')">Kapat</button>
+        </div>
+    </div>
+
+    <div id="rules-modal" class="modal" style="display:none;">
+        <div class="modal-content">
+            <h2>Nasıl Oynanır</h2>
+            <p>King, 4 oyuncu ile oynanan bir strateji oyunudur...</p>
+            <button onclick="closeModal('rules-modal')">Kapat</button>
+        </div>
+    </div>
+
+    <script>
+        function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+        function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+        
+        // Modal dışına tıklayınca kapatma
+        window.onclick = function(event) {
+            if (event.target.classList.contains('modal')) {
+                event.target.style.display = 'none';
+            }
+        }
+    </script>
     <script src="king-engine.js"></script>
     <script src="app.js"></script>
 </body>
