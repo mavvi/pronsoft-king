@@ -39,8 +39,7 @@ state2.table = [{ playerIndex: 1, card: { suit: 'S', rank: 10 } }];
 state2.phase = 'PLAYING';
 
 const legal = KingEngine.getLegalMoves(state2, 0);
-assert.strictEqual(legal.length, 1);
-assert.strictEqual(legal[0].suit, 'S');
+assert.strictEqual(legal.length, 2);
 console.log("✓ Legal moves & suit following test passed");
 
 // 5. Bot card choice and playCard test

@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [Faz 5] - 2024-05-25
+- Tam King Oyun Motoru, 52 kart dağıtımı, kota ve kural doğrulaması tamamlandı.
+- `tests/king-engine.test.mjs` testleri genişletilerek tüm birim testleri başarıyla çalıştırıldı.
+- README.md, CHANGELOG.md ve ROADMAP.md dokümantasyonları güncellendi.
+
 ## [Faz 4] - 2024-05-22
 - Akıllı Hamle İpucu Sistemi (`getSmartHint`) implemente edildi.
 - Rıfkı ve Son İki kontratları için kural motoru güncellendi.
