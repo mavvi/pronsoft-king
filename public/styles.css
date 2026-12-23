@@ -1,67 +1,381 @@
+/* Lüks Zümrüt Çuha Masa Tasarımı */
+body {
+    margin: 0;
+    padding: 0;
+    background: #00331a;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    color: #fff;
+    user-select: none;
+}
+
+#king-table {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 100vh;
+    max-width: 1300px;
+    margin: 0 auto;
+    background: radial-gradient(circle, #00592b 0%, #00331a 100%);
+    box-shadow: inset 0 0 50px rgba(0,0,0,0.6);
+    padding: 15px 25px;
+    box-sizing: border-box;
+    position: relative;
+}
+
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(0, 30, 15, 0.85);
+    padding: 10px 20px;
+    border-radius: 10px;
+    border: 1px solid gold;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+}
+
+header h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    color: gold;
+    text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+}
+
+#status-bar {
+    display: flex;
+    gap: 15px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #f1f1f1;
+}
+
+#status-bar span {
+    background: rgba(0, 0, 0, 0.3);
+    padding: 4px 10px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,215,0,0.3);
+}
+
+nav {
+    display: flex;
+    gap: 8px;
+}
+
+nav button {
+    background: linear-gradient(to bottom, #d4af37, #aa820a);
+    color: #00220a;
+    border: 1px solid #ffd700;
+    padding: 6px 12px;
+    cursor: pointer;
+    border-radius: 5px;
+    font-weight: bold;
+    font-size: 0.85rem;
+    transition: all 0.2s;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+}
+
+nav button:hover {
+    background: #fff;
+    color: #00331a;
+    transform: translateY(-1px);
+}
+
+/* Oyun Ortamı & Masa Düzeni */
+#game-area {
+    display: grid;
+    grid-template-areas:
+        "west north east"
+        "west center east";
+    grid-template-columns: 220px 1fr 220px;
+    grid-template-rows: auto 320px;
+    gap: 15px;
+    align-items: center;
+    justify-items: center;
+    margin: 10px 0;
+}
+
+.bot-panel {
+    background: rgba(0, 40, 20, 0.8);
+    border: 1px solid rgba(255,215,0,0.5);
+    border-radius: 10px;
+    padding: 12px;
+    width: 180px;
+    text-align: center;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+    transition: all 0.3s;
+}
+
+.bot-panel.active-turn {
+    border: 2px solid gold;
+    box-shadow: 0 0 15px gold;
+    background: rgba(0, 70, 35, 0.9);
+}
+
+#bot-north { grid-area: north; width: 300px; }
+#bot-west { grid-area: west; align-self: center; }
+#bot-east { grid-area: east; align-self: center; }
+
+.bot-name {
+    font-weight: bold;
+    color: gold;
+    margin-bottom: 5px;
+}
+
+.bot-info {
+    font-size: 0.85rem;
+    margin-bottom: 5px;
+}
+
+.bot-card-count {
+    font-size: 0.8rem;
+    color: #bbb;
+    background: rgba(0,0,0,0.3);
+    padding: 2px 6px;
+    border-radius: 3px;
+    display: inline-block;
+}
+
+#table-center {
+    grid-area: center;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+    background: radial-gradient(circle, #004d26 0%, #00331a 100%);
+    border-radius: 15px;
+    border: 2px dashed rgba(255,215,0,0.3);
+}
+
+#trick-area {
+    position: relative;
+    width: 220px;
+    height: 220px;
+}
+
+/* Yerdeki Kart Pozisyonları */
+.table-card {
+    position: absolute;
+    width: 65px;
+    height: 95px;
+    background: white;
+    color: black;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 4px;
+    box-sizing: border-box;
+    font-weight: bold;
+    font-size: 0.85rem;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+    border: 1px solid #ccc;
+    animation: fadeInCard 0.3s ease-out;
+}
+
+@keyframes fadeInCard {
+    from { opacity: 0; transform: scale(0.7); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+.table-card.north { top: 5px; left: calc(50% - 32px); }
+.table-card.south { bottom: 5px; left: calc(50% - 32px); }
+.table-card.west { top: calc(50% - 47px); left: 15px; }
+.table-card.east { top: calc(50% - 47px); right: 15px; }
+
+/* Oyuncu Eli (Altta) */
+#player-section {
+    background: rgba(0, 35, 18, 0.85);
+    border: 1px solid gold;
+    border-radius: 12px;
+    padding: 12px 20px;
+    box-shadow: 0 -4px 15px rgba(0,0,0,0.4);
+}
+
+.player-header {
+    display: flex;
+    justify-content: space-between;
+    font-weight: bold;
+    color: gold;
+    margin-bottom: 8px;
+    font-size: 0.95rem;
+}
+
+#player-hand {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    min-height: 110px;
+    align-items: center;
+}
+
+/* Kart Tasarımı */
+.card {
+    width: 70px;
+    height: 100px;
+    background: #fff;
+    color: #111;
+    border-radius: 6px;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.4);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 6px;
+    box-sizing: border-box;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    position: relative;
+    border: 1px solid #bbb;
+    font-family: sans-serif;
+}
+
+.card.red { color: #d32f2f; }
+.card.black { color: #111; }
+
+.card:hover {
+    transform: translateY(-12px) scale(1.05);
+    box-shadow: 0 8px 18px rgba(0,0,0,0.6);
+    z-index: 10;
+}
+
+.card.legal {
+    border: 2px solid #2e7d32;
+    box-shadow: 0 0 10px rgba(46, 125, 50, 0.8);
+}
+
+.card.illegal {
+    opacity: 0.55;
+    filter: grayscale(40%);
+    cursor: not-allowed;
+}
+
+.card.illegal:hover {
+    transform: none;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.4);
+}
+
+.card-top {
+    font-size: 0.9rem;
+    font-weight: bold;
+    line-height: 1;
+}
+
+.card-center {
+    font-size: 1.6rem;
+    text-align: center;
+    line-height: 1;
+}
+
+.card-bottom {
+    font-size: 0.9rem;
+    font-weight: bold;
+    line-height: 1;
+    text-align: right;
+    transform: rotate(180deg);
+}
+
+/* Toast Mesaj Bildirimi */
+#toast-message {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(200, 30, 30, 0.95);
+    color: white;
+    padding: 12px 24px;
+    border-radius: 8px;
+    border: 1px solid gold;
+    font-weight: bold;
+    z-index: 2000;
+    box-shadow: 0 5px 20px rgba(0,0,0,0.5);
+    animation: slideDown 0.3s ease-out;
+}
+
+#toast-message.success {
+    background: rgba(30, 130, 60, 0.95);
+}
+
+@keyframes slideDown {
+    from { transform: translate(-50%, -30px); opacity: 0; }
+    to { transform: translate(-50%, 0); opacity: 1; }
+}
+
+/* Modallar */
 .modal {
     display: none;
     position: fixed;
     top: 0; left: 0; width: 100%; height: 100%;
-    background: rgba(0,0,0,0.8);
+    background: rgba(0,0,0,0.82);
     justify-content: center;
     align-items: center;
-    z-index: 1000;
+    z-index: 1500;
+    backdrop-filter: blur(4px);
 }
+
 .modal-content {
-    background: #004d26;
+    background: linear-gradient(135deg, #004d26 0%, #00220a 100%);
     padding: 30px;
     border-radius: 15px;
     border: 2px solid gold;
     color: white;
     text-align: center;
-    max-width: 80%;
+    max-width: 550px;
+    width: 90%;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
 }
-.modal-content button {
-    background: gold;
-    border: none;
-    padding: 10px 20px;
-    margin: 5px;
-    cursor: pointer;
-    border-radius: 5px;
+
+.modal-content h2 {
+    color: gold;
+    margin-top: 0;
+    margin-bottom: 15px;
+}
+
+.contract-category-title {
     font-weight: bold;
-    color: #004d26;
+    color: gold;
+    font-size: 0.9rem;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
 }
+
+.contract-options, .trump-options {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 15px;
+}
+
+.trump-options {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+.modal-content button {
+    background: linear-gradient(to bottom, #d4af37, #aa820a);
+    border: 1px solid gold;
+    padding: 10px 15px;
+    cursor: pointer;
+    border-radius: 6px;
+    font-weight: bold;
+    color: #00220a;
+    transition: all 0.2s;
+    font-size: 0.9rem;
+}
+
 .modal-content button:hover {
     background: #fff;
+    color: #00331a;
+    transform: translateY(-2px);
+    box-shadow: 0 4px 10px rgba(255,215,0,0.4);
 }
-#score-table th, #score-table td {
-    padding: 10px;
-    border-bottom: 1px solid #004d26;
-}
-#king-table {
-    background: #006633;
-    min-height: 100vh;
-    padding: 20px;
-    color: white;
-    font-family: sans-serif;
-}
-.player-area {
-    margin: 10px;
-    padding: 10px;
+
+.badge {
+    background: rgba(255,215,0,0.15);
     border: 1px solid gold;
-    border-radius: 8px;
-}
-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding-bottom: 20px;
-    border-bottom: 2px solid gold;
-}
-nav button {
-    background: transparent;
+    padding: 6px 12px;
+    border-radius: 6px;
     color: gold;
-    border: 1px solid gold;
-    padding: 5px 10px;
-    cursor: pointer;
-    border-radius: 4px;
-}
-nav button:hover {
-    background: gold;
-    color: #006633;
+    font-weight: bold;
+    font-size: 0.9rem;
 }

@@ -15,9 +15,10 @@ Pronsoft King, 4 oyunculu (1 İnsan + 3 Bot) klasik Türk King oyununun modern, 
 - **İpucu Sistemi:** Stratejik hamle önerileri ve kural ihlali uyarıları.
 - **Lüks Zümrüt Çuha Masa:** Altın vurgular, gerçekçi ♠♥♦♣ iskambil kartları, modallar (Puan Tablosu, Nasıl Oynanır, Yeni Oyun) ve Web Audio API ses efektleri.
 
-## Faz 5 Tamamlama & Doğrulama
-- Tam King Oyun Motoru, 52 Kart Dağıtımı, Kota ve Kural Doğrulama testleri başarıyla tamamlandı.
-- README.md, CHANGELOG.md ve ROADMAP.md dokümantasyonları güncellendi.
+## Faz 6 Tamamlama & Doğrulama
+- Oynanabilir Kart Dağıtımı, El Görünürlüklü Kontrat Seçimi ve Canlı Löve Döngüsü eksiksiz olarak kuruldu.
+- `public/index.html`, `public/styles.css` ve `public/app.js` dosyalarında sıfır stub kuralına uyularak tüm kullanıcı etkileşimleri, animasyonlar, sesler ve kural doğrulamaları bağlandı.
+- Tüm birim testleri başarıyla geçmektedir.
 
 ## Kurulum & Çalıştırma
 Harici bağımlılık veya `package.json` gerektirmez. `public/index.html` dosyasını herhangi bir modern web tarayıcısında açmanız yeterlidir.
