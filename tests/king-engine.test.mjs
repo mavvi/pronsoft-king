@@ -74,9 +74,9 @@ rifkiState.currentPlayer = 0;
 
 playTrick(rifkiState, { suit: 'H', rank: 13 }, { suit: 'H', rank: 2 }, { suit: 'H', rank: 3 }, { suit: 'H', rank: 4 });
 assert.strictEqual(rifkiState.currentDealStats.rifkiTakenBy, 0);
-KingEngine.finalizeDeal(rifkiState);
+assert.strictEqual(rifkiState.phase, 'DEAL_END');
 assert.strictEqual(rifkiState.scores[0], -320);
-console.log("✓ RIFKI (-320) scoring test passed");
+console.log("✓ RIFKI (-320) scoring & early deal termination test passed");
 
 // KUPA_ALMAZ (-390) test (13 hearts, each -30)
 const kupaState = KingEngine.createInitialGameState(20);
@@ -125,6 +125,37 @@ kozState.tricksTaken[0] = 13;
 KingEngine.finalizeDeal(kozState);
 assert.strictEqual(kozState.scores[0], 13 * 50); // +650
 console.log("✓ KOZ (+650) scoring test passed");
+
+// 7. Early deal termination tests for RIFKI (when ♥K captured) and KIZ_ALMAZ (when 4 queens captured)
+const earlyRifkiState = KingEngine.createInitialGameState(20);
+earlyRifkiState.currentContract = 'RIFKI';
+earlyRifkiState.hands[0] = [{ suit: 'H', rank: 13 }];
+earlyRifkiState.hands[1] = [{ suit: 'H', rank: 2 }];
+earlyRifkiState.hands[2] = [{ suit: 'H', rank: 3 }];
+earlyRifkiState.hands[3] = [{ suit: 'H', rank: 4 }];
+earlyRifkiState.phase = 'PLAYING';
+earlyRifkiState.currentPlayer = 0;
+
+playTrick(earlyRifkiState, { suit: 'H', rank: 13 }, { suit: 'H', rank: 2 }, { suit: 'H', rank: 3 }, { suit: 'H', rank: 4 });
+assert.strictEqual(earlyRifkiState.phase, 'DEAL_END');
+console.log("✓ RIFKI early deal termination test passed");
+
+const earlyKizState2 = KingEngine.createInitialGameState(20);
+earlyKizState2.currentContract = 'KIZ_ALMAZ';
+earlyKizState2.hands[0] = [{ suit: 'S', rank: 12 }];
+earlyKizState2.hands[1] = [{ suit: 'H', rank: 12 }];
+earlyKizState2.hands[2] = [{ suit: 'D', rank: 12 }];
+earlyKizState2.hands[3] = [{ suit: 'C', rank: 12 }];
+earlyKizState2.phase = 'PLAYING';
+earlyKizState2.currentPlayer = 0;
+
+KingEngine.playCard(earlyKizState2, 0, { suit: 'S', rank: 12 });
+KingEngine.playCard(earlyKizState2, 1, { suit: 'H', rank: 12 });
+KingEngine.playCard(earlyKizState2, 2, { suit: 'D', rank: 12 });
+KingEngine.playCard(earlyKizState2, 3, { suit: 'C', rank: 12 });
+
+assert.strictEqual(earlyKizState2.phase, 'DEAL_END');
+console.log("✓ KIZ_ALMAZ early deal termination test passed");
 
 console.log("All KingEngine tests passed successfully!");
 process.exit(0);

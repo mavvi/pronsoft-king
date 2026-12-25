@@ -411,7 +411,20 @@ const KingEngine = {
             state.table = [];
             state.trickNumber++;
 
-            if (state.trickNumber > 13) {
+            // Gerçek Türk King erken el bitirme kuralları (Rıfkı, Kız Almaz, Erkek Almaz, Kupa Almaz)
+            const totalQueens = Object.values(state.currentDealStats.queensTaken).reduce((a, b) => a + b, 0);
+            const totalKingsAndJacks = Object.values(state.currentDealStats.kingsAndJacksTaken).reduce((a, b) => a + b, 0);
+            const totalHearts = Object.values(state.currentDealStats.heartsTaken).reduce((a, b) => a + b, 0);
+
+            if (state.currentContract === 'RIFKI' && state.currentDealStats.rifkiTakenBy !== null) {
+                KingEngine.finalizeDeal(state);
+            } else if (state.currentContract === 'KIZ_ALMAZ' && totalQueens === 4) {
+                KingEngine.finalizeDeal(state);
+            } else if (state.currentContract === 'ERKEK_ALMAZ' && totalKingsAndJacks === 8) {
+                KingEngine.finalizeDeal(state);
+            } else if (state.currentContract === 'KUPA_ALMAZ' && totalHearts === 13) {
+                KingEngine.finalizeDeal(state);
+            } else if (state.trickNumber > 13) {
                 KingEngine.finalizeDeal(state);
             }
         } else {
