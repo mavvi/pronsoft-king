@@ -176,13 +176,32 @@ const KingEngine = {
 
         const hand = state.hands[playerIndex];
         const highCardCount = hand.filter(c => c.rank >= 12).length;
+        const lowCardCount = hand.filter(c => c.rank <= 7).length;
         const heartCount = hand.filter(c => c.suit === 'H').length;
+        const hasRifkiKing = hand.some(c => c.suit === 'H' && c.rank === 13);
+        const spadeCount = hand.filter(c => c.suit === 'S').length;
 
-        if (highCardCount >= 5 && available.includes('KOZ')) {
+        // Çok yüksek kart varsa ve koz oynanabilirse KOZ öner
+        if (highCardCount >= 4 && available.includes('KOZ')) {
             return 'KOZ';
         }
-        if (heartCount >= 4 && available.includes('KUPA_ALMAZ')) {
+        // Kupa az veya hiç yoksa KUPA_ALMAZ
+        if (heartCount <= 2 && available.includes('KUPA_ALMAZ')) {
             return 'KUPA_ALMAZ';
+        }
+        // Rıfkı kralı elde yoksa veya çok güçlüyse RIFKI
+        if (!hasRifkiKing && heartCount <= 3 && available.includes('RIFKI')) {
+            return 'RIFKI';
+        }
+        // Düşük kartlar çoğunluktaysa EL_ALMAZ veya KIZ_ALMAZ
+        if (lowCardCount >= 6 && available.includes('EL_ALMAZ')) {
+            return 'EL_ALMAZ';
+        }
+        if (available.includes('KIZ_ALMAZ')) {
+            return 'KIZ_ALMAZ';
+        }
+        if (available.includes('ERKEK_ALMAZ')) {
+            return 'ERKEK_ALMAZ';
         }
         if (available.includes('EL_ALMAZ')) {
             return 'EL_ALMAZ';
@@ -498,10 +517,114 @@ const KingEngine = {
         if (legal.length === 0) return null;
 
         const contract = state.currentContract;
+        const table = state.table;
+        const hand = state.hands[botIndex];
+
         if (contract === 'KOZ') {
-            return legal[0];
+            if (table.length === 0) {
+                // Koz oyununda ilk çıkışta en yüksek / güçlü kart veya koz oynanabilir
+                const highCards = legal.filter(c => c.rank >= 11);
+                if (highCards.length > 0) return highCards[0];
+                return legal[0];
+            } else {
+                const leadSuit = table[0].card.suit;
+                const trumpSuit = state.trumpSuit;
+                let maxRank = 0;
+                let winningSuit = leadSuit;
+
+                for (const t of table) {
+                    if (t.card.suit === trumpSuit && winningSuit !== trumpSuit) {
+                        winningSuit = trumpSuit;
+                        maxRank = t.card.rank;
+                    } else if (t.card.suit === winningSuit && t.card.rank > maxRank) {
+                        maxRank = t.card.rank;
+                    }
+                }
+
+                // Geçebilen en ekonomik (en küçük kazanan) kartı bul
+                const beaters = legal.filter(c => {
+                    if (winningSuit === trumpSuit) {
+                        return c.suit === trumpSuit && c.rank > maxRank;
+                    } else {
+                        if (c.suit === trumpSuit) return true;
+                        return c.suit === winningSuit && c.rank > maxRank;
+                    }
+                });
+
+                if (beaters.length > 0) {
+                    beaters.sort((a, b) => a.rank - b.rank);
+                    return beaters[0];
+                } else {
+                    // Geçemiyorsa en küçük çöp kartını at
+                    const sortedLegal = [...legal].sort((a, b) => a.rank - b.rank);
+                    return sortedLegal[0];
+                }
+            }
         } else {
-            return legal[legal.length - 1];
+            // CEZA OYUNLARI USTA SEVİYE BOT (EL_ALMAZ, KUPA_ALMAZ, ERKEK_ALMAZ, KIZ_ALMAZ, RIFKI, SON_IKI)
+            if (table.length === 0) {
+                // a) İlk kart çıkarken: As (14) veya Papaz (13) gibi yüksek kartları ASLA çekme. En güvenli/en küçük kartı oyna.
+                const safeCards = legal.filter(c => c.rank <= 10);
+                if (safeCards.length > 0) {
+                    safeCards.sort((a, b) => a.rank - b.rank);
+                    return safeCards[0];
+                }
+                const sortedLegal = [...legal].sort((a, b) => a.rank - b.rank);
+                return sortedLegal[0];
+            } else {
+                const leadSuit = table[0].card.suit;
+                const hasLeadSuit = legal.some(c => c.suit === leadSuit);
+
+                if (hasLeadSuit) {
+                    // b) Renk takip ederken: Masadaki leadSuit kartlarının en yüksek rankını (maxLeadRank) bul.
+                    let maxLeadRank = 0;
+                    for (const t of table) {
+                        if (t.card.suit === leadSuit && t.card.rank > maxLeadRank) {
+                            maxLeadRank = t.card.rank;
+                        }
+                    }
+
+                    const suitCards = legal.filter(c => c.suit === leadSuit);
+                    // maxLeadRank'tan küçük veya eşit kartlar (underplay)
+                    const underplayCards = suitCards.filter(c => c.rank <= maxLeadRank);
+
+                    if (underplayCards.length > 0) {
+                        // underplay: maxLeadRank'ı geçmeyen en büyük kartı oyna (böylece yüksek karttan kurtulursun ama löve almazsın)
+                        underplayCards.sort((a, b) => b.rank - a.rank);
+                        return underplayCards[0];
+                    } else {
+                        // Tüm kartlar maxLeadRank'tan büyükse
+                        suitCards.sort((a, b) => a.rank - b.rank);
+                        if (table.length === 3) {
+                            // Son oyuncuysan en yüksek kartını atabilirsin (löve almak zorundaysan ceza yükünden kurtul veya en az zararla at)
+                            return suitCards[suitCards.length - 1];
+                        } else {
+                            // Ara oyuncuysan en küçük kazananı oyna
+                            return suitCards[0];
+                        }
+                    }
+                } else {
+                    // c) Açılan renkten elinde YOKSA (void / defos): Masadaki en tehlikeli ceza kartını derhal boşalt!
+                    // Öncelik: RIFKI'da ♥K (H-13), KIZ_ALMAZ'da en büyük Kız (Q-12), ERKEK_ALMAZ'da K/J (13/11), KUPA_ALMAZ'da en büyük Kupa (H), EL_ALMAZ/SON_IKI'de eldeki en yüksek ranklı kart (14, 13, 12...).
+                    if (contract === 'RIFKI') {
+                        const rifkiKing = legal.find(c => c.suit === 'H' && c.rank === 13);
+                        if (rifkiKing) return rifkiKing;
+                    } else if (contract === 'KIZ_ALMAZ') {
+                        const queen = legal.find(c => c.rank === 12);
+                        if (queen) return queen;
+                    } else if (contract === 'ERKEK_ALMAZ') {
+                        const kj = legal.find(c => c.rank === 13 || c.rank === 11);
+                        if (kj) return kj;
+                    } else if (contract === 'KUPA_ALMAZ') {
+                        const heart = legal.find(c => c.suit === 'H');
+                        if (heart) return heart;
+                    }
+
+                    // Genel defos: Eldeki en tehlikeli/yüksek kartı (As, Papaz vb.) boşalt
+                    const sortedLegal = [...legal].sort((a, b) => b.rank - a.rank);
+                    return sortedLegal[0];
+                }
+            }
         }
     },
 

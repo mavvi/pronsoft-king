@@ -157,5 +157,55 @@ KingEngine.playCard(earlyKizState2, 3, { suit: 'C', rank: 12 });
 assert.strictEqual(earlyKizState2.phase, 'DEAL_END');
 console.log("✓ KIZ_ALMAZ early deal termination test passed");
 
+// 8. Master AI (chooseBotCard) tests:
+// a) EL_ALMAZ leading: bot should not lead Ace (14), should lead a small card (<=10)
+const masterLeadState = KingEngine.createInitialGameState(20);
+masterLeadState.currentContract = 'EL_ALMAZ';
+masterLeadState.hands[1] = [
+    { suit: 'S', rank: 14 },
+    { suit: 'S', rank: 5 }
+];
+masterLeadState.table = [];
+const chosenLeadCard = KingEngine.chooseBotCard(masterLeadState, 1);
+assert.strictEqual(chosenLeadCard.rank, 5); // Should avoid leading Ace (14) and pick rank 5
+console.log("✓ Master AI EL_ALMAZ leading avoids Ace test passed");
+
+// b) Penalty game following & underplay: bot should pick the largest card not exceeding maxLeadRank when available
+const masterUnderplayState = KingEngine.createInitialGameState(20);
+masterUnderplayState.currentContract = 'EL_ALMAZ';
+masterUnderplayState.hands[1] = [
+    { suit: 'S', rank: 6 },
+    { suit: 'S', rank: 9 },
+    { suit: 'S', rank: 13 }
+];
+masterUnderplayState.table = [{ playerIndex: 0, card: { suit: 'S', rank: 8 } }];
+const chosenFollowCard = KingEngine.chooseBotCard(masterUnderplayState, 1);
+assert.strictEqual(chosenFollowCard.rank, 6); // maxLeadRank is 8, underplay picks largest <= 8, which is rank 6.
+console.log("✓ Master AI underplay logic test passed");
+
+// c) Void / Defos situation: bot dumps Q in KIZ_ALMAZ or ♥K in RIFKI
+const masterDefosState = KingEngine.createInitialGameState(20);
+masterDefosState.currentContract = 'KIZ_ALMAZ';
+masterDefosState.hands[1] = [
+    { suit: 'S', rank: 2 },
+    { suit: 'H', rank: 12 } // Queen
+];
+masterDefosState.table = [{ playerIndex: 0, card: { suit: 'D', rank: 10 } }]; // Lead is D, bot has no D (void)
+const chosenDefosCard = KingEngine.chooseBotCard(masterDefosState, 1);
+assert.strictEqual(chosenDefosCard.rank, 12); // Should dump Queen in KIZ_ALMAZ
+console.log("✓ Master AI void/defos dumps Queen in KIZ_ALMAZ test passed");
+
+const masterRifkiDefosState = KingEngine.createInitialGameState(20);
+masterRifkiDefosState.currentContract = 'RIFKI';
+masterRifkiDefosState.hands[1] = [
+    { suit: 'S', rank: 2 },
+    { suit: 'H', rank: 13 } // Rıfkı (Kupa Papazı)
+];
+masterRifkiDefosState.table = [{ playerIndex: 0, card: { suit: 'D', rank: 10 } }];
+const chosenRifkiDefos = KingEngine.chooseBotCard(masterRifkiDefosState, 1);
+assert.strictEqual(chosenRifkiDefos.suit, 'H');
+assert.strictEqual(chosenRifkiDefos.rank, 13); // Should dump ♥K in RIFKI
+console.log("✓ Master AI void/defos dumps ♥K in RIFKI test passed");
+
 console.log("All KingEngine tests passed successfully!");
 process.exit(0);
