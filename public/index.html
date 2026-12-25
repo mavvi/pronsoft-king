@@ -20,6 +20,7 @@
                 <button onclick="openModal('scorecard-modal')">Puan Tablosu</button>
                 <button onclick="openModal('rules-modal')">Nasıl Oynanır</button>
                 <button onclick="openModal('new-game-modal')">Yeni Oyun</button>
+                <button id="color-deck-toggle" onclick="toggleColorDeck()">4-Renk Deste</button>
                 <button id="sound-toggle" onclick="toggleSound()">Ses: Açık</button>
                 <button id="speed-toggle" onclick="toggleSpeed()">Hız: Normal</button>
             </nav>
@@ -70,27 +71,28 @@
     <div id="contract-modal" class="modal">
         <div class="modal-content">
             <h2>Kontrat Seçimi</h2>
-            <div id="contract-selector-info" style="margin-bottom: 15px; font-weight: bold; color: gold;">Sıra sizde: Kontrat seçiminizi yapın</div>
-            <div id="quota-tracker" style="margin-bottom: 15px; font-size: 0.9rem;">Kalan Haklarınız: Ceza: 3, Koz: 2</div>
+            <div id="contract-selector-info" style="margin-bottom: 10px; font-weight: bold; color: gold;">Sıra sizde: Kontrat seçiminizi yapın</div>
+            <div id="quota-tracker" style="margin-bottom: 10px; font-size: 0.9rem;">Kalan Haklarınız: Ceza: 3, Koz: 2</div>
+            <div id="contract-hand-preview" style="margin-bottom: 12px; font-size: 0.85rem; background: rgba(0,0,0,0.3); padding: 8px; border-radius: 6px; border: 1px solid rgba(255,215,0,0.3);"></div>
             
             <div class="contract-category-title">Ceza Kontratları</div>
             <div class="contract-options">
-                <button onclick="selectContract('EL_ALMAZ')">El Almaz</button>
-                <button onclick="selectContract('KUPA_ALMAZ')">Kupa Almaz</button>
-                <button onclick="selectContract('ERKEK_ALMAZ')">Erkek Almaz</button>
-                <button onclick="selectContract('KIZ_ALMAZ')">Kız Almaz</button>
-                <button onclick="selectContract('RIFKI')">Rıfkı</button>
-                <button onclick="selectContract('SON_IKI')">Son İki</button>
+                <button id="btn-EL_ALMAZ" onclick="selectContract('EL_ALMAZ')">El Almaz</button>
+                <button id="btn-KUPA_ALMAZ" onclick="selectContract('KUPA_ALMAZ')">Kupa Almaz</button>
+                <button id="btn-ERKEK_ALMAZ" onclick="selectContract('ERKEK_ALMAZ')">Erkek Almaz</button>
+                <button id="btn-KIZ_ALMAZ" onclick="selectContract('KIZ_ALMAZ')">Kız Almaz</button>
+                <button id="btn-RIFKI" onclick="selectContract('RIFKI')">Rıfkı</button>
+                <button id="btn-SON_IKI" onclick="selectContract('SON_IKI')">Son İki</button>
             </div>
 
-            <div class="contract-category-title" style="margin-top: 15px;">Koz Kontratları</div>
+            <div class="contract-category-title" style="margin-top: 10px;">Koz Kontratları</div>
             <div class="trump-options">
-                <button onclick="selectContract('KOZ_SPADE')">♠ Maça Koz</button>
-                <button onclick="selectContract('KOZ_HEART')">♥ Kupa Koz</button>
-                <button onclick="selectContract('KOZ_DIAMOND')">♦ Karo Koz</button>
-                <button onclick="selectContract('KOZ_CLUB')">♣ Sinek Koz</button>
+                <button id="btn-KOZ_SPADE" onclick="selectContract('KOZ_SPADE')">♠ Maça Koz</button>
+                <button id="btn-KOZ_HEART" onclick="selectContract('KOZ_HEART')">♥ Kupa Koz</button>
+                <button id="btn-KOZ_DIAMOND" onclick="selectContract('KOZ_DIAMOND')">♦ Karo Koz</button>
+                <button id="btn-KOZ_CLUB" onclick="selectContract('KOZ_CLUB')">♣ Sinek Koz</button>
             </div>
-            <div id="ai-recommendation" class="badge" style="margin-top:15px; background: rgba(255,215,0,0.2); padding: 8px; border-radius: 4px;">Öneri: -</div>
+            <div id="ai-recommendation" class="badge" style="margin-top:10px; background: rgba(255,215,0,0.2); padding: 6px; border-radius: 4px;">Öneri: -</div>
         </div>
     </div>
 
@@ -170,7 +172,13 @@
     </div>
 
     <script>
-        function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+        window.openModal = function(id) {
+    if (id === 'scorecard-modal') {
+        updateScoreTableModal();
+    }
+    const modalEl = document.getElementById(id);
+    if (modalEl) modalEl.style.display = 'flex';
+};
         function closeModal(id) { document.getElementById(id).style.display = 'none'; }
         
         window.onclick = function(event) {

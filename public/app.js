@@ -1,4 +1,5 @@
-// Pronsoft King — UI Controller & Game Loop (Phase 6)
+// Pronsoft King — UI Controller & Game Loop (Studio Task B)
+"use strict";
 
 let gameState = null;
 let soundEnabled = true;
@@ -29,11 +30,16 @@ function toggleSound() {
     if (btn) btn.innerText = `Ses: ${soundEnabled ? 'Açık' : 'Kapalı'}`;
 }
 
-function toggleSpeed() {
+window.toggleSpeed = function() {
     botDelay = botDelay === 450 ? 200 : 450;
     const btn = document.getElementById('speed-toggle');
-    if (btn) btn.innerText = `Hız: ${botDelay === 450 ? 'Normal' : 'Hızlı'}`;
-}
+    if (btn) btn.innerText = `Hız: ${botDelay === 200 ? 'Hızlı' : 'Normal'}`;
+};
+
+window.toggleColorDeck = function() {
+    const table = document.getElementById('king-table');
+    if (table) table.classList.toggle('four-color-deck');
+};
 
 function showToast(message, isSuccess = false) {
     let toast = document.getElementById('toast-message');
@@ -89,6 +95,7 @@ window.startNewGame = function(totalDeals = 20) {
 function updateContractModalInfo() {
     const quotaTracker = document.getElementById('quota-tracker');
     const recommendation = document.getElementById('ai-recommendation');
+    const handPreview = document.getElementById('contract-hand-preview');
     if (!gameState) return;
 
     const pChoice = gameState.playerChoices[0];
@@ -98,6 +105,48 @@ function updateContractModalInfo() {
     if (recommendation) {
         const recCode = KingEngine.recommendContract(gameState, 0);
         recommendation.innerText = `Öneri: ${KingEngine.CONTRACT_NAMES[recCode] || recCode}`;
+    }
+
+    // Available contracts array (e.g. ['EL_ALMAZ', ...])
+    const avail = KingEngine.getAvailableContracts(gameState, 0);
+    
+    // All possible contract buttons to check and disable/enable
+    const allContractCodes = [
+        'EL_ALMAZ', 'KUPA_ALMAZ', 'ERKEK_ALMAZ', 'KIZ_ALMAZ', 'RIFKI', 'SON_IKI',
+        'KOZ_SPADE', 'KOZ_HEART', 'KOZ_DIAMOND', 'KOZ_CLUB'
+    ];
+
+    allContractCodes.forEach(code => {
+        const btn = document.getElementById(`btn-${code}`);
+        if (btn) {
+            const isAvailable = avail.includes(code);
+            btn.disabled = !isAvailable;
+            btn.style.opacity = isAvailable ? '1' : '0.4';
+            btn.style.cursor = isAvailable ? 'pointer' : 'not-allowed';
+        }
+    });
+
+    // Populate hand preview by suits (♠, ♥, ♣, ♦)
+    if (handPreview && gameState.hands && gameState.hands[0]) {
+        const hand = gameState.hands[0];
+        const suits = { S: [], H: [], D: [], C: [] };
+        hand.forEach(c => {
+            if (suits[c.suit]) suits[c.suit].push(c);
+        });
+        // Sort ranks descending
+        Object.keys(suits).forEach(s => {
+            suits[s].sort((a, b) => b.rank - a.rank);
+        });
+
+        let previewHtml = '<strong>Elindeki Kartlar:</strong><div style="display:flex; justify-content:space-around; margin-top:5px; flex-wrap:wrap; gap:10px;">';
+        ['S', 'H', 'D', 'C'].forEach(s => {
+            const sym = suitToSymbol(s);
+            const cardList = suits[s].map(c => rankToString(c.rank)).join(' ');
+            previewHtml => {}; // placeholder syntax safe
+            previewHtml += `<span>${sym} (${suits[s].length}): ${cardList || 'Yok'}</span>`;
+        });
+        previewHtml += '</div>';
+        handPreview.innerHTML = previewHtml;
     }
 }
 
@@ -238,14 +287,16 @@ function renderTrickArea() {
         else if (playerIdx === 2) posClass = 'north';
         else if (playerIdx === 3) posClass = 'east';
 
-        cardEl.className = `table-card ${posClass} ${isRed ? 'red' : 'black'}`;
+        cardEl.className = `table-card trick-card card ${posClass} ${isRed ? 'red' : 'black'}`;
+        cardEl.setAttribute('data-card', `${card.suit}-${card.rank}`);
+
         const rankStr = rankToString(card.rank);
         const suitSym = suitToSymbol(card.suit);
 
         cardEl.innerHTML = `
-            <div style="font-size:0.8rem; font-weight:bold;">${rankStr} ${suitSym}</div>
-            <div style="font-size:1.2rem; text-align:center;">${suitSym}</div>
-            <div style="font-size:0.8rem; font-weight:bold; text-align:right; transform:rotate(180deg);">${rankStr} ${suitSym}</div>
+            <div class="card-top">${rankStr} ${suitSym}</div>
+            <div class="card-center">${suitSym}</div>
+            <div class="card-bottom">${rankStr} ${suitSym}</div>
         `;
 
         trickArea.appendChild(cardEl);
@@ -290,8 +341,13 @@ function checkBotTurn() {
 
 function handleTrickEnd() {
     playSound('trick');
-    // Löve bitti, kısa bir gecikme ile ekranı güncelle veya el sonu kontrolü yap
+    let showingCompletedTrick = true;
+    
+    // 4. kart oynandığında tabloyu tam dolu göster (normalde 650ms, hızlıda 200ms)
+    const displayDuration = botDelay === 200 ? 200 : 650;
+
     setTimeout(() => {
+        showingCompletedTrick = false;
         renderGame();
         if (gameState.phase === 'DEAL_END') {
             openDealSummary();
@@ -300,7 +356,7 @@ function handleTrickEnd() {
         } else {
             checkBotTurn();
         }
-    }, 800);
+    }, displayDuration);
 }
 
 function openDealSummary() {
