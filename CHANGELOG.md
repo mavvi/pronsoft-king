@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [Faz 10] - 2024-06-05
+- **Sıfır Bağımlılıklı Node.js WebSocket Sunucusu ve Oda Yöneticisi**: `server/room-manager.mjs` ve `server/index.mjs` sıfırdan (`package.json` değiştirilmeden, `npm install` çalıştırılmadan) saf Node.js yerleşik modülleri (`node:http`, `node:fs`, `node:path`, `node:crypto`) ve RFC 6455 WebSocket protokolü ile implemente edildi.
+- `KingEngine` entegrasyonu ile 4 kişilik oda yönetimi (`createRoom`, `joinRoom`, `leaveRoom`, `startRoomWithBots`, `handlePlayCard`, `handleSelectContract`), otomatik bot hamle zamanlayıcıları ve diğer oyuncuların ellerini gizleyen (`cardCount` gönderen) `getMaskedState` güvenlik mekanizması kuruldu.
+- Statik dosya sunucusu ile public/ dosyaları kusursuz servis edilirken /ws upgrade isteği ile `STATE_UPDATE` mesaj yayını sağlandı.
+- Tüm birim testleri başarıyla geçti.
+
 ## [Faz 9] - 2024-06-03
 - **Masa Düzeni & 4 Yönlü Löve Konumlandırma**: `#king-table` üzerinde CSS Grid tabanlı bot koltukları (`Bot Kuzey`, `Bot Batı`, `Bot Doğu`) ve güneyde kullanıcı (`Siz`) yerleşimi kesinleştirildi.
 - `#trick-area` üzerinde oynanan kartların 4 ayrı yöne (`north`, `south`, `west`, `east`) tam hizalı ve animasyonlu transformasyonlarla konumlandırılması geliştirildi.
