@@ -15,3 +15,7 @@ Tam oynanabilir el döngüsü, botların sırayla kart atması, löve toplama, e
 ## Faz 4 — Akıllı Hamle İpucu Sistemi, Uçtan Uca Doğrulama & Dokümantasyon — tamamlandı
 
 İpucu butonu (en iyi hamleyi vurgulama ve kısa Türkçe gerekçe), kapsamlı birim testleri ve README/CHANGELOG/ROADMAP dokümantasyonu.
+
+## Faz 5 — Tam King Oyun Motoru, 52 Kart Dağıtımı, Kota ve Kural Doğrulaması — tamamlandı
+
+Sıfır stub ile tam çalışan KingEngine (createInitialGameState, startNewDeal, getAvailableContracts, recommendContract, chooseBotContract, applyContract, getLegalMoves, explainIllegalMove, playCard, chooseBotCard, getSmartHint) ve Node birim testleri.

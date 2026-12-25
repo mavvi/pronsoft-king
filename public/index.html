@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
-    <title>Pronsoft King</title>
+    <title>Pronsoft King — Klasik Türk King Oyunu</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -10,101 +10,180 @@
         <header>
             <h1>Pronsoft King</h1>
             <div id="status-bar">
-                <span>El: 1/20</span>
-                <span>Kontrat: -</span>
-                <span>Sıra: Siz</span>
+                <span id="status-deal">El: 1/20</span>
+                <span id="status-contract">Kontrat: Seçiliyor</span>
+                <span id="status-trump">Koz: -</span>
+                <span id="status-turn">Sıra: Siz</span>
             </div>
             <nav>
-                <button onclick="openModal('rules-modal')">İpucu</button>
+                <button onclick="getHint()">İpucu</button>
                 <button onclick="openModal('scorecard-modal')">Puan Tablosu</button>
                 <button onclick="openModal('rules-modal')">Nasıl Oynanır</button>
                 <button onclick="openModal('new-game-modal')">Yeni Oyun</button>
+                <button id="color-deck-toggle" onclick="toggleColorDeck()">4-Renk Deste</button>
                 <button id="sound-toggle" onclick="toggleSound()">Ses: Açık</button>
+                <button id="speed-toggle" onclick="toggleSpeed()">Hız: Normal</button>
             </nav>
         </header>
 
         <div id="game-area">
-            <div id="bot-north" class="player-area">Bot Kuzey</div>
-            <div id="trick-area">
-                <!-- Oynanan kartlar buraya -->
+            <div id="bot-north" class="player-area bot-panel">
+                <div class="bot-name">Bot Kuzey</div>
+                <div class="bot-info">Löve: <span id="north-tricks">0</span> | Puan: <span id="score-north">0</span></div>
+                <div class="bot-card-count" id="north-count">13 Kart</div>
             </div>
-            <div id="bot-west" class="player-area">Bot Batı</div>
-            <div id="bot-east" class="player-area">Bot Doğu</div>
+
+            <div id="table-center">
+                <div id="trick-area">
+                    <!-- Oynanan kartlar buraya gelecek -->
+                </div>
+                <div id="action-banner" class="badge" style="display:none;"></div>
+            </div>
+
+            <div id="bot-west" class="player-area bot-panel">
+                <div class="bot-name">Bot Batı</div>
+                <div class="bot-info">Löve: <span id="west-tricks">0</span> | Puan: <span id="score-west">0</span></div>
+                <div class="bot-card-count" id="west-count">13 Kart</div>
+            </div>
+
+            <div id="bot-east" class="player-area bot-panel">
+                <div class="bot-name">Bot Doğu</div>
+                <div class="bot-info">Löve: <span id="east-tricks">0</span> | Puan: <span id="score-east">0</span></div>
+                <div class="bot-card-count" id="east-count">13 Kart</div>
+            </div>
         </div>
 
-        <div id="player-hand" class="player-area">
-            <!-- Oyuncu kartları -->
+        <div id="player-section" class="player-area">
+            <div class="player-header">
+                <span>Siz (Oyuncu)</span>
+                <span>Löve: <span id="you-tricks">0</span> | Puan: <span id="score-you">0</span></span>
+            </div>
+            <div id="player-hand">
+                <!-- Oyuncu kartları -->
+            </div>
         </div>
     </div>
 
+    <!-- Toast Notification / Message Banner -->
+    <div id="toast-message" style="display:none;"></div>
+
+    <!-- Kontrat Seçim Modalı -->
     <div id="contract-modal" class="modal">
         <div class="modal-content">
             <h2>Kontrat Seçimi</h2>
-            <div id="quota-tracker">Kalan Haklarınız: ...</div>
+            <div id="contract-selector-info" style="margin-bottom: 10px; font-weight: bold; color: gold;">Sıra sizde: Kontrat seçiminizi yapın</div>
+            <div id="quota-tracker" style="margin-bottom: 10px; font-size: 0.9rem;">Kalan Haklarınız: Ceza: 3, Koz: 2</div>
+            <div id="contract-hand-preview" style="margin-bottom: 12px; font-size: 0.85rem; background: rgba(0,0,0,0.3); padding: 8px; border-radius: 6px; border: 1px solid rgba(255,215,0,0.3);"></div>
+            
+            <div class="contract-category-title">Ceza Kontratları</div>
             <div class="contract-options">
-                <button onclick="selectContract('EL_ALMAZ')">El Almaz</button>
-                <button onclick="selectContract('KUPA_ALMAZ')">Kupa Almaz</button>
-                <button onclick="selectContract('ERKEK_ALMAZ')">Erkek Almaz</button>
-                <button onclick="selectContract('KIZ_ALMAZ')">Kız Almaz</button>
-                <button onclick="selectContract('RIFKI')">Rıfkı</button>
-                <button onclick="selectContract('SON_IKI')">Son İki</button>
-                <div class="trump-options">
-                    <button onclick="selectContract('KOZ_SPADE')">♠ Maça</button>
-                    <button onclick="selectContract('KOZ_HEART')">♥ Kupa</button>
-                    <button onclick="selectContract('KOZ_DIAMOND')">♦ Karo</button>
-                    <button onclick="selectContract('KOZ_CLUB')">♣ Sinek</button>
-                </div>
+                <button id="btn-EL_ALMAZ" onclick="selectContract('EL_ALMAZ')">El Almaz</button>
+                <button id="btn-KUPA_ALMAZ" onclick="selectContract('KUPA_ALMAZ')">Kupa Almaz</button>
+                <button id="btn-ERKEK_ALMAZ" onclick="selectContract('ERKEK_ALMAZ')">Erkek Almaz</button>
+                <button id="btn-KIZ_ALMAZ" onclick="selectContract('KIZ_ALMAZ')">Kız Almaz</button>
+                <button id="btn-RIFKI" onclick="selectContract('RIFKI')">Rıfkı</button>
+                <button id="btn-SON_IKI" onclick="selectContract('SON_IKI')">Son İki</button>
             </div>
-            <div id="ai-recommendation" class="badge">Öneri: Rıfkı</div>
+
+            <div class="contract-category-title" style="margin-top: 10px;">Koz Kontratları</div>
+            <div class="trump-options">
+                <button id="btn-KOZ_SPADE" onclick="selectContract('KOZ_SPADE')">♠ Maça Koz</button>
+                <button id="btn-KOZ_HEART" onclick="selectContract('KOZ_HEART')">♥ Kupa Koz</button>
+                <button id="btn-KOZ_DIAMOND" onclick="selectContract('KOZ_DIAMOND')">♦ Karo Koz</button>
+                <button id="btn-KOZ_CLUB" onclick="selectContract('KOZ_CLUB')">♣ Sinek Koz</button>
+            </div>
+            <div id="ai-recommendation" class="badge" style="margin-top:10px; background: rgba(255,215,0,0.2); padding: 6px; border-radius: 4px;">Öneri: -</div>
         </div>
     </div>
 
+    <!-- Yeni Oyun Modalı -->
     <div id="new-game-modal" class="modal" style="display:none;">
         <div class="modal-content">
-            <h2>Yeni Oyun</h2>
-            <button onclick="startNewGame(20)">Tam Oyun (20 El)</button>
-            <button onclick="startNewGame(8)">Hızlı Oyun (8 El)</button>
-            <button onclick="closeModal('new-game-modal')">İptal</button>
+            <h2>Yeni Oyun Modu Seçin</h2>
+            <p>Oynamak istediğiniz oyun formatını seçin:</p>
+            <div style="margin-top: 20px;">
+                <button onclick="startNewGame(20)">Tam Oyun (20 El — 12 Ceza, 8 Koz)</button>
+                <button onclick="startNewGame(8)">Hızlı Oyun (8 El — 4 Ceza, 4 Koz)</button>
+                <button onclick="closeModal('new-game-modal')" style="background: #444; color: white;">İptal</button>
+            </div>
         </div>
     </div>
 
+    <!-- Puan Tablosu Modalı -->
     <div id="scorecard-modal" class="modal" style="display:none;">
-        <div class="modal-content">
-            <h2>Puan Tablosu</h2>
-            <table id="score-table" style="width:100%; color:white; border-collapse: collapse;">
-                <thead><tr><th>Oyuncu</th><th>Puan</th></tr></thead>
-                <tbody>
-                    <tr><td>Siz</td><td id="score-you">0</td></tr>
-                    <tr><td>Bot Batı</td><td id="score-west">0</td></tr>
-                    <tr><td>Bot Kuzey</td><td id="score-north">0</td></tr>
-                    <tr><td>Bot Doğu</td><td id="score-east">0</td></tr>
-                </tbody>
-            </table>
+        <div class="modal-content" style="max-width: 700px;">
+            <h2>Puan Tablosu ve Geçmiş</h2>
+            <div style="max-height: 300px; overflow-y: auto; margin-bottom: 20px;">
+                <table id="score-table" style="width:100%; color:white; border-collapse: collapse; text-align: center;">
+                    <thead>
+                        <tr style="border-bottom: 2px solid gold;">
+                            <th style="padding:8px;">Oyuncu</th>
+                            <th style="padding:8px;">Toplam Puan</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td style="padding:8px;">Siz</td><td id="table-score-you" style="padding:8px; font-weight:bold; color:gold;">0</td></tr>
+                        <tr><td style="padding:8px;">Bot Batı</td><td id="table-score-west" style="padding:8px;">0</td></tr>
+                        <tr><td style="padding:8px;">Bot Kuzey</td><td id="table-score-north" style="padding:8px;">0</td></tr>
+                        <tr><td style="padding:8px;">Bot Doğu</td><td id="table-score-east" style="padding:8px;">0</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div id="deal-history-log" style="text-align: left; font-size: 0.85rem; max-height: 150px; overflow-y: auto; background: rgba(0,0,0,0.3); padding: 10px; border-radius: 5px; margin-bottom: 15px;">
+                <strong>El Geçmişi:</strong> Henüz tamamlanan el yok.
+            </div>
             <button onclick="closeModal('scorecard-modal')">Kapat</button>
         </div>
     </div>
 
+    <!-- Nasıl Oynanır Modalı -->
     <div id="rules-modal" class="modal" style="display:none;">
-        <div class="modal-content" style="max-width: 600px; text-align: left;">
-            <h2>Nasıl Oynanır</h2>
-            <p>King, 4 oyuncu ile oynanan bir strateji oyunudur. 52 kartlık deste ile oynanır.</p>
+        <div class="modal-content" style="max-width: 650px; text-align: left; max-height: 85vh; overflow-y: auto;">
+            <h2>Pronsoft King — Kurallar ve Nasıl Oynanır</h2>
+            <p>King, 4 oyuncuyla 52 kartlık desteyle oynanan en popüler Türk iskambil oyunudur.</p>
+            <h3>1. Kontrat Çeşitleri</h3>
             <ul>
-                <li><strong>Ceza Kontratları:</strong> El Almaz, Kupa Almaz, Erkek Almaz, Kız Almaz, Rıfkı, Son İki.</li>
-                <li><strong>Koz Kontratları:</strong> Maça, Kupa, Karo, Sinek.</li>
-                <li><strong>Kurallar:</strong> Renk takibi zorunludur. Koz oyunlarında koz kırılmadan koz atılamaz. Üste çıkma ve koz çakma kuralları geçerlidir.</li>
+                <li><strong>El Almaz:</strong> Alınan her löve başına <strong>-50</strong> puan.</li>
+                <li><strong>Kupa Almaz:</strong> Alınan her Kupa kartı başına <strong>-30</strong> puan.</li>
+                <li><strong>Erkek Almaz:</strong> Alınan her Papaz (K) ve Vale (J) başına <strong>-60</strong> puan.</li>
+                <li><strong>Kız Almaz:</strong> Alınan her Kız (Q) başına <strong>-100</strong> puan.</li>
+                <li><strong>Rıfkı:</strong> Kupa Papazı'nı (♥K) alan oyuncuya <strong>-320</strong> puan.</li>
+                <li><strong>Son İki:</strong> 12. ve 13. lövelerin her birini alana <strong>-180</strong> puan.</li>
+                <li><strong>Koz (Maça/Kupa/Karo/Sinek):</strong> Alınan her löve başına <strong>+50</strong> puan.</li>
             </ul>
-            <button onclick="closeModal('rules-modal')">Kapat</button>
+            <h3>2. Kurallar ve Hamle Geçerliliği</h3>
+            <ul>
+                <li><strong>Renk Takibi:</strong> Oyuncu, yerde açılan rengin kartı elinde varsa o renkten bir kart atmak zorundadır.</li>
+                <li><strong>Koz Oyunları:</strong> Koz kırılmadan koz ile başlanamaz. Yerdeki rengin en büyüğünü geçmek (üste çıkmak) veya elde renk yoksa koz çakmak zorunludur.</li>
+            </ul>
+            <div style="text-align: center; margin-top: 20px;">
+                <button onclick="closeModal('rules-modal')">Anladım</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- El Sonu / Oyun Sonu Özet Modalı -->
+    <div id="summary-modal" class="modal" style="display:none;">
+        <div class="modal-content">
+            <h2 id="summary-title">El Tamamlandı</h2>
+            <div id="summary-body" style="margin: 20px 0; font-size: 1.1rem;"></div>
+            <button onclick="nextDealOrRestart()">Devam Et</button>
         </div>
     </div>
 
     <script>
-        function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+        window.openModal = function(id) {
+    if (id === 'scorecard-modal') {
+        updateScoreTableModal();
+    }
+    const modalEl = document.getElementById(id);
+    if (modalEl) modalEl.style.display = 'flex';
+};
         function closeModal(id) { document.getElementById(id).style.display = 'none'; }
         
-        // Modal dışına tıklayınca kapatma
         window.onclick = function(event) {
             if (event.target.classList.contains('modal')) {
-                event.target.style.display = 'none';
+                // Modal dışına tıklayınca kazara kapatmayı önlemek için zorunlu durumlarda tutabiliriz
             }
         }
     </script>
@@ -112,3 +191,4 @@
     <script src="app.js"></script>
 </body>
 </html>
+

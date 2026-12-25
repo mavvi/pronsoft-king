@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## [Faz 6] - 2024-05-28
+- Oynanabilir Kart Dağıtımı, El Görünürlüklü Kontrat Seçimi ve Canlı Löve Döngüsü tamamlandı.
+- `public/index.html`, `public/styles.css` ve `public/app.js` dosyaları sıfır stub kuralına uygun olarak eksiksiz şekilde güncellendi.
+- Otomatik oyun başlatma (`startNewGame(20)`), kontrat seçimi (`selectContract`), insan ve bot hamleleri, legal/illegal kart stilleri, ipucu sistemi ve ses efektleri tam entegre çalışır hale getirildi.
+- Tüm Node birim testleri başarıyla geçti.
+
+## [Faz 5] - 2024-05-25
+- Tam King Oyun Motoru, 52 kart dağıtımı, kota ve kural doğrulaması tamamlandı.
+- `tests/king-engine.test.mjs` testleri genişletilerek tüm birim testleri başarıyla çalıştırıldı.
+- README.md, CHANGELOG.md ve ROADMAP.md dokümantasyonları güncellendi.
+
 ## [Faz 4] - 2024-05-22
 - Akıllı Hamle İpucu Sistemi (`getSmartHint`) implemente edildi.
 - Rıfkı ve Son İki kontratları için kural motoru güncellendi.
