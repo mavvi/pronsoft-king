@@ -1,3 +1,5 @@
+"use strict";
+
 const KingEngine = {
     CONTRACTS: {
         EL_ALMAZ: 'EL_ALMAZ',
@@ -58,14 +60,14 @@ const KingEngine = {
             players: ['Siz', 'Bot Batı', 'Bot Kuzey', 'Bot Doğu'],
             scores: [0, 0, 0, 0],
             history: [],
-            phase: 'CONTRACT_SELECTION', // CONTRACT_SELECTION, PLAYING, DEAL_END, GAME_END
+            phase: 'CONTRACT_SELECTION',
             selectorIndex: 0,
             currentPlayer: 0,
             trickNumber: 1,
-            table: [], // [{ playerIndex, card }]
+            table: [],
             trumpBroken: false,
             currentContract: null,
-            trumpSuit: null, // 'S', 'H', 'D', 'C'
+            trumpSuit: null,
             hands: [[], [], [], []],
             tricksTaken: [0, 0, 0, 0],
             contractQuotas: {
@@ -107,7 +109,6 @@ const KingEngine = {
             deck.slice(39, 52)
         ];
 
-        // Kartları sırala (S, H, C, D; rank 2..14)
         const suitOrder = { 'S': 0, 'H': 1, 'C': 2, 'D': 3 };
         for (let i = 0; i < 4; i++) {
             state.hands[i].sort((a, b) => {
@@ -162,7 +163,6 @@ const KingEngine = {
             }
         }
 
-        // Eğer hiç kontrat kalmadıysa (kota doldu vb.), güvenli fallback olarak KOZ ver
         if (available.length === 0) {
             available.push('KOZ', 'KOZ_SPADE', 'KOZ_HEART', 'KOZ_DIAMOND', 'KOZ_CLUB');
         }
@@ -175,8 +175,6 @@ const KingEngine = {
         if (available.length === 0) return 'KOZ';
 
         const hand = state.hands[playerIndex];
-        // Basit akıllı öneri: Elinde en çok hangi renk/güç varsa ona göre
-        // Örn: Çok fazla yüksek kart varsa Koz, hiç yoksa El Almaz veya Kupa Almaz
         const highCardCount = hand.filter(c => c.rank >= 12).length;
         const heartCount = hand.filter(c => c.suit === 'H').length;
 
@@ -204,12 +202,11 @@ const KingEngine = {
         else if (contractCode === 'KOZ_HEART') { normalized = 'KOZ'; trump = 'H'; }
         else if (contractCode === 'KOZ_DIAMOND') { normalized = 'KOZ'; trump = 'D'; }
         else if (contractCode === 'KOZ_CLUB') { normalized = 'KOZ'; trump = 'C'; }
-        else if (contractCode === 'KOZ') { normalized = 'KOZ'; trump = 'S'; } // varsayılan maça koz veya bot seçimi
+        else if (contractCode === 'KOZ') { normalized = 'KOZ'; trump = 'S'; }
 
         state.currentContract = normalized;
         state.trumpSuit = trump;
 
-        // Kotayı düş
         if (state.contractQuotas[normalized] !== undefined) {
             state.contractQuotas[normalized]--;
         }
@@ -242,19 +239,15 @@ const KingEngine = {
         const contract = state.currentContract;
         const table = state.table;
 
-        // 1. Rıfkı Kuralı: Elde ♥K varsa ve Kupa çıkılıyorsa veya elde başka kart yoksa vs.
-        // Kural motoru: Rıfkı'da elde ♥K (H 13) varsa ve başka kural engellemiyorsa atılabilir.
-        // Özel kural: "açılan renk elde yoksa RIFKI'da ♥K varsa ♥K zorunlu, KUPA_ALMAZ'da ♥ varsa ♥ zorunlu"
         if (contract === 'RIFKI') {
             const hasHeartKing = hand.find(c => c.suit === 'H' && c.rank === 13);
             if (table.length === 0) {
-                // Elde kupa dışı kart varsa kupa ile başlanamaz
                 const nonHearts = hand.filter(c => c.suit !== 'H');
                 if (nonHearts.length > 0) {
                     return nonHearts;
                 }
             } else {
-                const leadSuit = table[0].suit;
+                const leadSuit = (table[0].card ? table[0].card.suit : table[0].suit);
                 const sameSuit = hand.filter(c => c.suit === leadSuit);
                 if (sameSuit.length > 0) {
                     return sameSuit;
@@ -271,7 +264,7 @@ const KingEngine = {
                     return nonHearts;
                 }
             } else {
-                const leadSuit = table[0].suit;
+                const leadSuit = (table[0].card ? table[0].card.suit : table[0].suit);
                 const sameSuit = hand.filter(c => c.suit === leadSuit);
                 if (sameSuit.length > 0) {
                     return sameSuit;
@@ -284,9 +277,7 @@ const KingEngine = {
             }
         }
 
-        // Genel Renk Takibi & Koz Kuralları
         if (table.length === 0) {
-            // Elde ilk kart çıkılıyor
             if (contract === 'KOZ' && !state.trumpBroken) {
                 const nonTrumps = hand.filter(c => c.suit !== state.trumpSuit);
                 if (nonTrumps.length > 0) {
@@ -296,17 +287,13 @@ const KingEngine = {
             return hand;
         }
 
-        // Yerde kart var, renk takip edilecek
-        const leadSuit = table[0].suit;
+        const leadSuit = (table[0].card ? table[0].card.suit : table[0].suit);
         const sameSuitCards = hand.filter(c => c.suit === leadSuit);
 
         if (sameSuitCards.length > 0) {
-            // Açılan renkten var
             if (contract === 'KOZ') {
-                // Yerdeki en yüksek kartı geçebiliyorsa üste çıkmak zorunlu mu?
-                // "açılan renk elde varsa ve yerde koz yoksa yerdeki en yüksek kartı geçebiliyorsa üste çıkmak zorunludur"
-                const currentLeadCards = table.filter(c => c.card.suit === leadSuit);
-                const maxLeadRank = currentLeadCards.length > 0 ? Math.max(...currentLeadCards.map(c => c.card.rank)) : 0;
+                const currentLeadCards = table.filter(t => (t.card ? t.card.suit : t.suit) === leadSuit);
+                const maxLeadRank = currentLeadCards.length > 0 ? Math.max(...currentLeadCards.map(t => (t.card ? t.card.rank : t.rank))) : 0;
                 const higherCards = sameSuitCards.filter(c => c.rank > maxLeadRank);
                 if (higherCards.length > 0) {
                     return higherCards;
@@ -315,15 +302,12 @@ const KingEngine = {
             return sameSuitCards;
         }
 
-        // Açılan renkten yok
         if (contract === 'KOZ') {
             const trumpCards = hand.filter(c => c.suit === state.trumpSuit);
             if (trumpCards.length > 0) {
-                // Koz çakmak zorunlu
-                // "elde koz varsa koz çakmak zorunludur (yerde koz varsa daha büyük koz ile üste koz çakmak zorunludur)"
-                const tableTrumps = table.filter(c => c.card.suit === state.trumpSuit);
+                const tableTrumps = table.filter(t => (t.card ? t.card.suit : t.suit) === state.trumpSuit);
                 if (tableTrumps.length > 0) {
-                    const maxTableTrumpRank = Math.max(...tableTrumps.map(c => c.card.rank));
+                    const maxTableTrumpRank = Math.max(...tableTrumps.map(t => (t.card ? t.card.rank : t.rank)));
                     const higherTrumps = trumpCards.filter(c => c.rank > maxTableTrumpRank);
                     if (higherTrumps.length > 0) {
                         return higherTrumps;
@@ -342,7 +326,7 @@ const KingEngine = {
             return null;
         }
         if (state.table.length > 0) {
-            const leadSuit = state.table[0].suit;
+            const leadSuit = (state.table[0].card ? state.table[0].card.suit : state.table[0].suit);
             if (card.suit !== leadSuit) {
                 return `Lütfen açılan renk (${leadSuit === 'S' ? 'Maça' : leadSuit === 'H' ? 'Kupa' : leadSuit === 'D' ? 'Karo' : 'Sinek'}) kartı oynayın.`;
             }
@@ -357,47 +341,29 @@ const KingEngine = {
             return { success: false, message: KingEngine.explainIllegalMove(state, playerIndex, card) };
         }
 
-        // Elden çıkar
         const hand = state.hands[playerIndex];
         const cardIndex = hand.findIndex(c => c.suit === card.suit && c.rank === card.rank);
         if (cardIndex !== -1) {
             hand.splice(cardIndex, 1);
         }
 
-        // Eğer ilk kartsa ve koz ise trumpBroken
         if (state.table.length === 0 && state.currentContract === 'KOZ' && card.suit === state.trumpSuit) {
             state.trumpBroken = true;
         }
 
         state.table.push({ playerIndex, card });
 
-        // İstatistikler için kaydet
-        if (card.suit === 'H') {
-            state.currentDealStats.heartsTaken[playerIndex]++;
-            if (card.rank === 13) {
-                state.currentDealStats.rifkiTakenBy = playerIndex;
-            }
-        }
-        if ((card.suit === 'H' || card.suit === 'D' || card.suit === 'S' || card.suit === 'C') && (card.rank === 13 || card.rank === 11)) {
-            state.currentDealStats.kingsAndJacksTaken[playerIndex]++;
-        }
-        if (card.rank === 12) {
-            state.currentDealStats.queensTaken[playerIndex]++;
-        }
-
-        // Eğer 4 kart tamamlandıysa löveyi sonuçlandır
         if (state.table.length === 4) {
-            const leadSuit = state.table[0].card.suit;
             const trumpSuit = state.trumpSuit;
 
             let winnerIdx = state.table[0].playerIndex;
             let winningCard = state.table[0].card;
+            const leadSuit = state.table[0].card.suit;
 
             for (let i = 1; i < 4; i++) {
                 const t = state.table[i];
                 const c = t.card;
 
-                // Koz kontrolü
                 if (trumpSuit && c.suit === trumpSuit && winningCard.suit !== trumpSuit) {
                     winningCard = c;
                     winnerIdx = t.playerIndex;
@@ -407,7 +373,10 @@ const KingEngine = {
                         winnerIdx = t.playerIndex;
                     }
                 } else if (!trumpSuit || winningCard.suit !== trumpSuit) {
-                    if (c.suit === winningCard.suit && c.rank > winningCard.rank) {
+                    if (c.suit === leadSuit && winningCard.suit !== leadSuit) {
+                        winningCard = c;
+                        winnerIdx = t.playerIndex;
+                    } else if (c.suit === winningCard.suit && c.rank > winningCard.rank) {
                         winningCard = c;
                         winnerIdx = t.playerIndex;
                     }
@@ -417,18 +386,32 @@ const KingEngine = {
             state.tricksTaken[winnerIdx]++;
             state.currentPlayer = winnerIdx;
 
-            // Son iki löve takibi (12. ve 13. löveler)
+            // Ceza istatistiklerini löveyi kazanan winnerIdx'e yaz
+            for (const t of state.table) {
+                const c = t.card;
+                if (c.suit === 'H') {
+                    state.currentDealStats.heartsTaken[winnerIdx]++;
+                    if (c.rank === 13) {
+                        state.currentDealStats.rifkiTakenBy = winnerIdx;
+                    }
+                }
+                if ((c.suit === 'H' || c.suit === 'D' || c.suit === 'S' || c.suit === 'C') && (c.rank === 13 || c.rank === 11)) {
+                    state.currentDealStats.kingsAndJacksTaken[winnerIdx]++;
+                }
+                if (c.rank === 12) {
+                    state.currentDealStats.queensTaken[winnerIdx]++;
+                }
+            }
+
             if (state.trickNumber === 12 || state.trickNumber === 13) {
                 state.currentDealStats.lastTwoTricksTakers.push(winnerIdx);
             }
 
-            // Löve bitti, temizle ve sonraki löveye geç
-            setTimeoutSnapshot = { table: [...state.table], winnerIdx }; // yardımcı
+            state.lastCompletedTrick = { trickNumber: state.trickNumber, cards: [...state.table], winnerIndex: winnerIdx };
             state.table = [];
             state.trickNumber++;
 
             if (state.trickNumber > 13) {
-                // El bitti, puanları hesapla
                 KingEngine.finalizeDeal(state);
             }
         } else {
@@ -502,15 +485,10 @@ const KingEngine = {
         if (legal.length === 0) return null;
 
         const contract = state.currentContract;
-
-        // Basit akıllı bot stratejisi:
-        // Ceza oyunlarında küçük kart atmaya çalış, Koz oyunlarında büyük kart atmaya çalış.
         if (contract === 'KOZ') {
-            // Yerdeki karta göre ya en yüksek kazanacak kartı ya da en küçük çöpü at
-            return legal[legal.length - 1]; // Genelde sıralı olduğu için son eleman en büyük
-        } else {
-            // Ceza oyunlarında en küçük kartı at
             return legal[0];
+        } else {
+            return legal[legal.length - 1];
         }
     },
 
@@ -518,7 +496,8 @@ const KingEngine = {
         const legal = KingEngine.getLegalMoves(state, playerIndex);
         if (legal.length === 0) return { card: null, message: "Hamle yapılamıyor." };
 
-        const card = legal[0];
+        const contract = state.currentContract;
+        const card = (contract === 'KOZ') ? legal[0] : legal[legal.length - 1];
         let message = "Bu kartı oynamak kurallara uygundur.";
 
         if (state.currentContract === 'RIFKI') {
