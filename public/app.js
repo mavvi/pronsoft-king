@@ -499,3 +499,171 @@ window.getHint = function() {
         showToast("Geçerli hamle bulunamadı.");
     }
 };
+// Pronsoft King — WebSocket Client & Online Multiplayer Sync (Phase 11)
+"use strict";
+
+let wsClient = null;
+let onlineRoomCode = null;
+let isOnlineMode = false;
+let onlinePlayerSeat = 0;
+
+function getWebSocketUrl() {
+    const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    return proto + location.host;
+}
+
+window.connectOnlineWebSocket = function() {
+    if (wsClient && wsClient.readyState === WebSocket.OPEN) return wsClient;
+    
+    try {
+        wsClient = new WebSocket(getWebSocketUrl());
+        
+        wsClient.onopen = () => {
+            console.log("WebSocket bağlantısı başarılı.");
+        };
+        
+        wsClient.onmessage = (event) => {
+            try {
+                const msg = JSON.parse(event.data);
+                handleServerMessage(msg);
+            } catch (e) {
+                console.error("WS mesaj ayrıştırma hatası:", e);
+            }
+        };
+        
+        wsClient.onerror = (err) => {
+            console.error("WebSocket hatası:", err);
+            showToast("Online sunucu bağlantı hatası!");
+        };
+        
+        wsClient.onclose = () => {
+            console.log("WebSocket bağlantısı kapandı.");
+            if (isOnlineMode) {
+                showToast("Sunucu bağlantısı koptu. Offline moda dönülüyor.");
+                isOnlineMode = false;
+            }
+        };
+    } catch (e) {
+        console.error("WS bağlantı kurulamadı:", e);
+    }
+    return wsClient;
+};
+
+function sendWsMessage(type, payload = {}) {
+    const client = connectOnlineWebSocket();
+    if (client && client.readyState === WebSocket.OPEN) {
+        client.send(JSON.stringify({ type, ...payload }));
+    } else {
+        setTimeout(() => {
+            if (client && client.readyState === WebSocket.OPEN) {
+                client.send(JSON.stringify({ type, ...payload }));
+            } else {
+                showToast("Sunucuya bağlanılamadı.");
+            }
+        }, 800);
+    }
+}
+
+window.createOnlineRoom = function() {
+    const nickname = document.getElementById('online-nickname').value.trim() || 'Oyuncu';
+    sendWsMessage('CREATE_ROOM', { nickname });
+};
+
+window.joinOnlineRoom = function() {
+    const code = document.getElementById('room-code-input').value.trim().toUpperCase();
+    const nickname = document.getElementById('online-nickname').value.trim() || 'Oyuncu';
+    if (!code) {
+        showToast("Lütfen geçerli bir oda kodu girin.");
+        return;
+    }
+    sendWsMessage('JOIN_ROOM', { roomCode: code, nickname });
+};
+
+window.leaveOnlineRoom = function() {
+    if (onlineRoomCode) {
+        sendWsMessage('LEAVE_ROOM', { roomCode: onlineRoomCode });
+    }
+    onlineRoomCode = null;
+    isOnlineMode = false;
+    document.getElementById('online-view-main').style.display = 'block';
+    document.getElementById('online-view-lobby').style.display = 'none';
+    showToast("Odadan ayrıldınız.");
+};
+
+window.startOnlineGameAsHost = function() {
+    if (onlineRoomCode) {
+        sendWsMessage('START_GAME', { roomCode: onlineRoomCode });
+    }
+};
+
+function handleServerMessage(msg) {
+    switch (msg.type) {
+        case 'ROOM_CREATED':
+        case 'ROOM_JOINED':
+        case 'ROOM_UPDATE':
+            onlineRoomCode = msg.roomCode;
+            onlinePlayerSeat = msg.seatIndex !== undefined ? msg.seatIndex : 0;
+            document.getElementById('lobby-room-code-badge').innerText = onlineRoomCode;
+            document.getElementById('online-view-main').style.display = 'none';
+            document.getElementById('online-view-lobby').style.display = 'block';
+            
+            // Koltuk listesini güncelle
+            renderLobbySeats(msg.players || []);
+            
+            // Eğer host ise ve oyun henüz başlamadıysa başlat butonunu göster
+            const hostControls = document.getElementById('host-controls');
+            if (hostControls) {
+                const isHost = (msg.hostSeat === onlinePlayerSeat || msg.players[0]?.id === wsClient?.id);
+                hostControls.style.display = (msg.status === 'WAITING') ? 'block' : 'none';
+            }
+            break;
+
+        case 'STATE_UPDATE':
+            isOnlineMode = true;
+            gameState = msg.gameState;
+            window.gameState = gameState;
+            closeModal('online-modal');
+            renderGame();
+            if (gameState.phase === 'CONTRACT_SELECTION' && gameState.selectorIndex === onlinePlayerSeat) {
+                openModal('contract-modal');
+                updateContractModalInfo();
+            } else if (gameState.phase === 'DEAL_END') {
+                openDealSummary();
+            } else if (gameState.phase === 'GAME_END') {
+                openGameEndSummary();
+            }
+            break;
+
+        case 'ERROR':
+            showToast(msg.message || 'Bir hata oluştu.');
+            break;
+
+        default:
+            console.log("Bilinmeyen mesaj türü:", msg.type);
+            break;
+    }
+}
+
+function renderLobbySeats(players) {
+    const listContainer = document.getElementById('lobby-seats-list');
+    if (!listContainer) return;
+    
+    let html = '';
+    for (let i = 0; i < 4; i++) {
+        const p = players[i];
+        const isOccupied = !!p;
+        const seatName = i === 0 ? 'Siz (Oda Kurucu)' : `Oyuncu ${i+1}`;
+        const occupantName = isOccupied ? (p.nickname || `Oyuncu ${i+1}`) : 'Boş Koltuk (Bot)';
+        
+        html += `
+            <div class="seat-card ${isOccupied ? 'occupied' : ''}">
+                <div>
+                    <div style="font-size:0.8rem; color:#aaa;">Koltuk ${i+1} (${seatName})</div>
+                    <div class="seat-name">${occupantName}</div>
+                </div>
+                <div class="seat-status">${isOccupied ? 'Bağlı' : 'Bot'}</div>
+            </div>
+        `;
+    }
+    listContainer.innerHTML = html;
+}
