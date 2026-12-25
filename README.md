@@ -14,10 +14,11 @@ Pronsoft King, 4 oyunculu (1 İnsan + 3 Bot) klasik Türk King oyununun modern, 
 - **Akıllı Botlar:** Zorlu ve kurallara tam uyumlu bot hamleleri (~450ms zamanlama).
 - **İpucu Sistemi:** Stratejik hamle önerileri ve kural ihlali uyarıları.
 - **Lüks Zümrüt Çuha Masa:** Altın vurgular, gerçekçi ♠♥♦♣ iskambil kartları, modallar (Puan Tablosu, Nasıl Oynanır, Yeni Oyun) ve Web Audio API ses efektleri.
+- **Masa Düzeni & 4 Yönlü Löve Konumlandırma (Faz 9):** CSS Grid tabanlı Kuzey, Batı, Doğu bot koltukları ve `#trick-area` üzerinde oynanan kartların 4 ayrı yöne (`north`, `south`, `west`, `east`) tam hizalı ve animasyonlu transformasyonlarla yerleşimi.
 
-## Faz 6 Tamamlama & Doğrulama
-- Oynanabilir Kart Dağıtımı, El Görünürlüklü Kontrat Seçimi ve Canlı Löve Döngüsü eksiksiz olarak kuruldu.
-- `public/index.html`, `public/styles.css` ve `public/app.js` dosyalarında sıfır stub kuralına uyularak tüm kullanıcı etkileşimleri, animasyonlar, sesler ve kural doğrulamaları bağlandı.
+## Faz 9 Tamamlama & Doğrulama
+- Masa düzeni, bot koltukları (`Bot Kuzey`, `Bot Batı`, `Bot Doğu`) ve 4 yönlü löve kart konumlandırması `#king-table` içinde kusursuzlaştırıldı.
+- `README.md`, `CHANGELOG.md` ve `ROADMAP.md` güncellendi.
 - Tüm birim testleri başarıyla geçmektedir.
 
 ## Kurulum & Çalıştırma
@@ -28,7 +29,7 @@ Harici bağımlılık veya `package.json` gerektirmez. `public/index.html` dosya
 node --test tests/king-engine.test.mjs
 ```
 
-## Faz 5: Tam King Oyun Motoru, 52 Kart Dağıtımı, Kota ve Kural Doğrulaması
+## Faz 9: Masa Düzeni, Bot Koltukları & 4 Yönlü Löve Kart Konumlandırması
 
-Sıfır stub ile tam çalışan KingEngine (createInitialGameState, startNewDeal, getAvailableContracts, recommendContract, chooseBotContract, applyContract, getLegalMoves, explainIllegalMove, playCard, chooseBotCard, getSmartHint) ve Node birim testleri.
+Bot Kuzey üst ortada, Bot Batı sol ortada, Bot Doğu sağ ortada; masaya atılan 4 kartın (north/west/east/south) çakışmadan ve taşmadan kendi yönlerinde görünmesi.
 - Durum: tamamlandı

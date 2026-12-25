@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [Faz 9] - 2024-06-03
+- **Masa Düzeni & 4 Yönlü Löve Konumlandırma**: `#king-table` üzerinde CSS Grid tabanlı bot koltukları (`Bot Kuzey`, `Bot Batı`, `Bot Doğu`) ve güneyde kullanıcı (`Siz`) yerleşimi kesinleştirildi.
+- `#trick-area` üzerinde oynanan kartların 4 ayrı yöne (`north`, `south`, `west`, `east`) tam hizalı ve animasyonlu transformasyonlarla konumlandırılması geliştirildi.
+- Dokümantasyon (`README.md`, `CHANGELOG.md`, `ROADMAP.md`) güncellendi.
+- Tüm birim testleri başarıyla geçti.
+
 ## [Faz 6] - 2024-05-28
 - Oynanabilir Kart Dağıtımı, El Görünürlüklü Kontrat Seçimi ve Canlı Löve Döngüsü tamamlandı.
 - `public/index.html`, `public/styles.css` ve `public/app.js` dosyaları sıfır stub kuralına uygun olarak eksiksiz şekilde güncellendi.

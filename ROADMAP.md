@@ -19,3 +19,7 @@ Tam oynanabilir el döngüsü, botların sırayla kart atması, löve toplama, e
 ## Faz 5 — Tam King Oyun Motoru, 52 Kart Dağıtımı, Kota ve Kural Doğrulaması — tamamlandı
 
 Sıfır stub ile tam çalışan KingEngine (createInitialGameState, startNewDeal, getAvailableContracts, recommendContract, chooseBotContract, applyContract, getLegalMoves, explainIllegalMove, playCard, chooseBotCard, getSmartHint) ve Node birim testleri.
+
+## Faz 9 — Masa Düzeni, Bot Koltukları & 4 Yönlü Löve Kart Konumlandırması — tamamlandı
+
+Bot Kuzey üst ortada, Bot Batı sol ortada, Bot Doğu sağ ortada; masaya atılan 4 kartın (north/west/east/south) çakışmadan ve taşmadan kendi yönlerinde görünmesi.
