@@ -1,4 +1,4 @@
-// Pronsoft King — UI Controller & Game Loop (Studio Task B)
+// Pronsoft King — UI Controller & Game Loop (Studio Task D)
 "use strict";
 
 let gameState = null;
@@ -130,7 +130,7 @@ function updateContractModalInfo() {
         }
     });
 
-    // Populate hand preview by suits (♠, ♥, ♣, ♦)
+    // Populate hand preview by suits (♠, ♥, ♣, ♦) with red color for ♥ and ♦
     if (handPreview && gameState.hands && gameState.hands[0]) {
         const hand = gameState.hands[0];
         const suits = { S: [], H: [], D: [], C: [] };
@@ -146,8 +146,9 @@ function updateContractModalInfo() {
         ['S', 'H', 'D', 'C'].forEach(s => {
             const sym = suitToSymbol(s);
             const cardList = suits[s].map(c => rankToString(c.rank)).join(' ');
-            previewHtml => {}; // placeholder syntax safe
-            previewHtml += `<span>${sym} (${suits[s].length}): ${cardList || 'Yok'}</span>`;
+            const isRedSuit = (s === 'H' || s === 'D');
+            const colorStyle = isRedSuit ? 'color: #ff6b6b;' : 'color: #fff;';
+            previewHtml += `<span style="${colorStyle}">${sym} (${suits[s].length}): ${cardList || 'Yok'}</span>`;
         });
         previewHtml += '</div>';
         handPreview.innerHTML = previewHtml;
@@ -367,7 +368,7 @@ function checkBotTurn() {
 function handleTrickEnd() {
     playSound('trick');
     
-    // 4. kart oynandığında tabloyu tam dolu göster (normalde 650ms, hızlıda 200ms)
+    // 4. kart oynandığında tabloyu tam dolu göster
     const displayDuration = botDelay === 200 ? 200 : 650;
 
     const gen = gameGeneration;
@@ -447,39 +448,54 @@ function updateScoreTableModal() {
     document.getElementById('table-score-west').innerText = gameState.scores[1];
     document.getElementById('table-score-north').innerText = gameState.scores[2];
     document.getElementById('table-score-east').innerText = gameState.scores[3];
-
-    const logDiv = document.getElementById('deal-history-log');
-    if (gameState.history.length === 0) {
-        logDiv.innerHTML = '<strong>El Geçmişi:</strong> Henüz tamamlanan el yok.';
-    } else {
-        let logHtml = '<strong>El Geçmişi:</strong><br>';
-        gameState.history.forEach(h => {
-            logHtml += `El ${h.dealNumber} (${KingEngine.CONTRACT_NAMES[h.contract] || h.contract}): Siz: ${h.scores[0]}, Batı: ${h.scores[1]}, Kuzey: ${h.scores[2]}, Doğu: ${h.scores[3]}<br>`;
-        });
-        logDiv.innerHTML = logHtml;
-    }
 }
 
-window.getHint = function() {
-    if (!gameState || gameState.phase !== 'PLAYING' || gameState.currentPlayer !== 0) {
-        showToast('İpucu için sıra sizde olmalıdır.');
-        return;
-    }
-    const hint = KingEngine.getSmartHint(gameState, 0);
-    if (hint.card) {
-        showToast(`İpucu: ${hint.message}`, true);
-        // Kartı hafifçe vurgula
-        const cardEl = document.querySelector(`[data-card="${hint.card.suit}-${hint.card.rank}"]`);
-        if (cardEl) {
-            cardEl.style.boxShadow = '0 0 15px gold';
-            setTimeout(() => {
-                cardEl.style.boxShadow = '';
-            }, 2500);
+// Modal Yönetimi
+window.openModal = function(modalId) {
+    const modal = document.getElementById(modalId);
+    if (modal) {
+        modal.style.display = 'flex';
+        if (modalId === 'contract-modal') {
+            updateContractModalInfo();
+        } else if (modalId === 'score-modal') {
+            updateScoreTableModal();
         }
     }
 };
 
-document.addEventListener('DOMContentLoaded', () => {
-    console.log("Pronsoft King Phase 6 Loaded successfully.");
-    window.startNewGame(20);
+window.closeModal = function(modalId) {
+    const modal = document.getElementById(modalId);
+    if (modal) {
+        modal.style.display = 'none';
+    }
+};
+
+// Sayfa yüklendiğinde yeni oyun başlat
+window.addEventListener('DOMContentLoaded', () => {
+    startNewGame(20);
 });
+// İpucu fonksiyonu
+window.getHint = function() {
+    if (!gameState || gameState.currentTurn !== 0 || gameState.phase !== 'PLAYING') {
+        showToast("Şu anda sıra sizde değil veya oyun oynanmıyor.");
+        return;
+    }
+    const hint = KingEngine.getSmartHint(gameState, 0);
+    if (hint && hint.card) {
+        showToast(`💡 İpucu: ${hint.message} (${rankToString(hint.card.rank)}${suitToSymbol(hint.card.suit)})`, true);
+        // İlgili kartı ekranda vurgula
+        const cardEls = document.querySelectorAll('#player-hand .card');
+        cardEls.forEach(el => {
+            if (el.dataset.suit === hint.card.suit && parseInt(el.dataset.rank) === hint.card.rank) {
+                el.style.transform = 'translateY(-15px)';
+                el.style.boxShadow = '0 0 15px gold';
+                setTimeout(() => {
+                    el.style.transform = '';
+                    el.style.boxShadow = '';
+                }, 2000);
+            }
+        });
+    } else {
+        showToast("Geçerli hamle bulunamadı.");
+    }
+};
