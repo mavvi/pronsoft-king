@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## [Faz 11] - 2024-06-07
+- **Online Lobi Arayüzü & Çok Oyunculu Senkronizasyon**: `public/index.html` içinde `Online Oyna` butonu ve `#online-modal` ile canlı oda oluşturma, katılma ve oyun başlatma UI eklendi. WebSocket üzerinden gerçek zamanlı oyun durumu senkronizasyonu (`server/` dizinindeki sıfır bağımlılık WebSocket sunucusu) sağlandı. Oda bekleme ekranı, otomatik bot doldurma, odadan ayrılma ve host kontrol butonları (`startOnlineGameAsHost`) entegre edildi.
+- **Durum Güncellemeleri**: `STATE_UPDATE` mesajları ile eller, kontratlar ve löve bilgileri tüm katılımcılara anlık iletiliyor.
+- **Kullanıcı Deneyimi**: Oda kodu, katılımcı listesi ve host kontrol butonlarıyla tam çevrim içi oyun deneyimi sunuldu.
+
 ## [Faz 10] - 2024-06-05
 - **Sıfır Bağımlılıklı Node.js WebSocket Sunucusu ve Oda Yöneticisi**: `server/room-manager.mjs` ve `server/index.mjs` sıfırdan (`package.json` değiştirilmeden, `npm install` çalıştırılmadan) saf Node.js yerleşik modülleri (`node:http`, `node:fs`, `node:path`, `node:crypto`) ve RFC 6455 WebSocket protokolü ile implemente edildi.
 - `KingEngine` entegrasyonu ile 4 kişilik oda yönetimi (`createRoom`, `joinRoom`, `leaveRoom`, `startRoomWithBots`, `handlePlayCard`, `handleSelectContract`), otomatik bot hamle zamanlayıcıları ve diğer oyuncuların ellerini gizleyen (`cardCount` gönderen) `getMaskedState` güvenlik mekanizması kuruldu.

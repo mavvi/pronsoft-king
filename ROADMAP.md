@@ -23,3 +23,7 @@ Sıfır stub ile tam çalışan KingEngine (createInitialGameState, startNewDeal
 ## Faz 9 — Masa Düzeni, Bot Koltukları & 4 Yönlü Löve Kart Konumlandırması — tamamlandı
 
 Bot Kuzey üst ortada, Bot Batı sol ortada, Bot Doğu sağ ortada; masaya atılan 4 kartın (north/west/east/south) çakışmadan ve taşmadan kendi yönlerinde görünmesi.
+
+## Faz 11 — Online Lobi Arayüzü, Canlı Oda Bağlantısı & Çok Oyunculu Senkronizasyon — tamamlandı
+
+Üst menüde Online Oyna butonu, Oda Kur / Oda Kodu ile Katıl modalı, koltuk ve hazır durumu, WebSocket istemci senkronizasyonu.
