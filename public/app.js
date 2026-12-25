@@ -4,6 +4,8 @@
 let gameState = null;
 let soundEnabled = true;
 let botDelay = 450; // ms
+let showingCompletedTrick = false;
+let gameGeneration = 0;
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
 function playSound(type) {
@@ -75,6 +77,8 @@ function suitToSymbol(suit) {
 }
 
 window.startNewGame = function(totalDeals = 20) {
+    gameGeneration++;
+    showingCompletedTrick = false;
     closeModal('new-game-modal');
     closeModal('summary-modal');
     gameState = KingEngine.createInitialGameState(totalDeals);
@@ -155,7 +159,10 @@ function runBotContractSelection() {
     const botIdx = gameState.selectorIndex;
     if (botIdx === 0) return; // İnsan
 
+    const gen = gameGeneration;
     setTimeout(() => {
+        if (gen !== gameGeneration) return;
+        if (!gameState || gameState.phase !== 'CONTRACT_SELECTION') return;
         const chosen = KingEngine.chooseBotContract(gameState, botIdx);
         KingEngine.applyContract(gameState, chosen);
         showToast(`${gameState.players[botIdx]} kontrat seçti: ${KingEngine.CONTRACT_NAMES[chosen] || chosen}`, true);
@@ -225,7 +232,7 @@ function renderPlayerHand() {
     if (!gameState || !gameState.hands[0]) return;
 
     const hand = gameState.hands[0];
-    const legalMoves = (gameState.phase === 'PLAYING' && gameState.currentPlayer === 0) 
+    const legalMoves = (gameState.phase === 'PLAYING' && gameState.currentPlayer === 0 && !showingCompletedTrick) 
         ? KingEngine.getLegalMoves(gameState, 0) 
         : [];
 
@@ -249,6 +256,7 @@ function renderPlayerHand() {
         `;
 
         cardEl.onclick = () => {
+            if (showingCompletedTrick) return;
             if (gameState.phase !== 'PLAYING') return;
             if (gameState.currentPlayer !== 0) {
                 showToast('Sıra sizde değil!');
@@ -273,9 +281,15 @@ function renderTrickArea() {
     const trickArea = document.getElementById('trick-area');
     trickArea.innerHTML = '';
 
-    if (!gameState || !gameState.table) return;
+    if (!gameState) return;
 
-    gameState.table.forEach(item => {
+    const cardsToShow = (showingCompletedTrick && gameState.table.length === 0 && gameState.lastCompletedTrick) 
+        ? gameState.lastCompletedTrick.cards 
+        : gameState.table;
+
+    if (!cardsToShow) return;
+
+    cardsToShow.forEach(item => {
         const card = item.card;
         const playerIdx = item.playerIndex;
         const isRed = (card.suit === 'H' || card.suit === 'D');
@@ -287,8 +301,14 @@ function renderTrickArea() {
         else if (playerIdx === 2) posClass = 'north';
         else if (playerIdx === 3) posClass = 'east';
 
+        let extraStyle = '';
+        if (showingCompletedTrick && gameState.lastCompletedTrick && playerIdx === gameState.lastCompletedTrick.winnerIndex) {
+            extraStyle = ' box-shadow: 0 0 16px gold, 0 0 25px orange; border: 2px solid gold; z-index: 10;';
+        }
+
         cardEl.className = `table-card trick-card card ${posClass} ${isRed ? 'red' : 'black'}`;
         cardEl.setAttribute('data-card', `${card.suit}-${card.rank}`);
+        if (extraStyle) cardEl.style.cssText += extraStyle;
 
         const rankStr = rankToString(card.rank);
         const suitSym = suitToSymbol(card.suit);
@@ -309,7 +329,8 @@ function playHumanCard(card) {
     renderGame();
 
     if (gameState.table.length === 0) {
-        // Löve tamamlandı, kazanan topladı
+        showingCompletedTrick = true;
+        renderGame();
         handleTrickEnd();
     } else {
         checkBotTurn();
@@ -320,7 +341,9 @@ function checkBotTurn() {
     if (!gameState || gameState.phase !== 'PLAYING') return;
     if (gameState.currentPlayer === 0) return; // Sıra insan oyuncuda
 
+    const gen = gameGeneration;
     setTimeout(() => {
+        if (gen !== gameGeneration) return;
         if (!gameState || gameState.phase !== 'PLAYING') return;
         const botIdx = gameState.currentPlayer;
         const chosenCard = KingEngine.chooseBotCard(gameState, botIdx);
@@ -331,6 +354,8 @@ function checkBotTurn() {
             renderGame();
 
             if (gameState.table.length === 0) {
+                showingCompletedTrick = true;
+                renderGame();
                 handleTrickEnd();
             } else {
                 checkBotTurn();
@@ -341,12 +366,13 @@ function checkBotTurn() {
 
 function handleTrickEnd() {
     playSound('trick');
-    let showingCompletedTrick = true;
     
     // 4. kart oynandığında tabloyu tam dolu göster (normalde 650ms, hızlıda 200ms)
     const displayDuration = botDelay === 200 ? 200 : 650;
 
+    const gen = gameGeneration;
     setTimeout(() => {
+        if (gen !== gameGeneration) return;
         showingCompletedTrick = false;
         renderGame();
         if (gameState.phase === 'DEAL_END') {
