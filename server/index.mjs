@@ -263,7 +263,7 @@ function processClientBuffer(client) {
 }
 
 function handleClientMessage(client, msg) {
-    const { type, roomId, playerName, totalDeals, contract, cardIndex, text } = msg;
+    const { type, roomId, playerName, totalDeals, contract, cardIndex, card, text } = msg;
 
     try {
         switch (type) {
@@ -315,7 +315,8 @@ function handleClientMessage(client, msg) {
             case 'PLAY_CARD': {
                 const room = getRoomByClient(client);
                 if (!room) throw new Error('Oda bulunamadı.');
-                handlePlayCard(room.roomId, client.seatIndex, cardIndex);
+                const cardParam = card || msg.card;
+                handlePlayCard(room.roomId, client.seatIndex, cardIndex, cardParam);
                 broadcastRoomState(room);
                 processBotTurnsIfNeeded(room, (r) => {
                     broadcastRoomState(r);

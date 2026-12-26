@@ -191,7 +191,7 @@ export function handleSelectContract(roomId, playerSeatIndex, contractKey) {
     return room;
 }
 
-export function handlePlayCard(roomId, playerSeatIndex, cardIndex) {
+export function handlePlayCard(roomId, playerSeatIndex, cardIndex, cardObj) {
     const room = rooms.get(roomId);
     if (!room || !room.gameState) throw new Error('Oyun durumu bulunamadı.');
     const gs = room.gameState;
@@ -203,11 +203,28 @@ export function handlePlayCard(roomId, playerSeatIndex, cardIndex) {
         throw new Error('Sıra sizde değil.');
     }
 
-    const legalMoves = KingEngine.getLegalMoves(gs, playerSeatIndex);
-    const cardToPlay = gs.hands[playerSeatIndex][cardIndex];
-    if (!cardToPlay) throw new Error('Geçersiz kart seçimi.');
+    let targetCard = null;
+    if (cardObj && cardObj.suit && cardObj.rank !== undefined) {
+        const normalizedSuit = String(cardObj.suit);
+        const normalizedRank = Number(cardObj.rank);
+        const hand = gs.hands[playerSeatIndex];
+        const foundIndex = hand.findIndex(c => c.suit === normalizedSuit && c.rank === normalizedRank);
+        if (foundIndex !== -1) {
+            targetCard = hand[foundIndex];
+            cardIndex = foundIndex;
+        }
+    }
 
-    const isLegal = legalMoves.some(m => m.suit === cardToPlay.suit && m.rank === cardToPlay.rank);
+    if (targetCard === null) {
+        if (cardIndex !== undefined && cardIndex !== null && gs.hands[playerSeatIndex][cardIndex]) {
+            targetCard = gs.hands[playerSeatIndex][cardIndex];
+        } else {
+            throw new Error('Geçersiz kart seçimi.');
+        }
+    }
+
+    const legalMoves = KingEngine.getLegalMoves(gs, playerSeatIndex);
+    const isLegal = legalMoves.some(m => m.suit === targetCard.suit && m.rank === targetCard.rank);
     if (!isLegal) {
         throw new Error('Bu kartı oynamak kurallara aykırı!');
     }
