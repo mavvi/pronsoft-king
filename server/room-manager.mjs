@@ -130,6 +130,28 @@ export function getMaskedState(room, playerSeatIndex) {
     // Deep clone or construct masked copy
     const masked = JSON.parse(JSON.stringify(gs));
     
+    // Ensure all required fields are fully populated and never undefined
+    masked.dealNumber = masked.dealNumber ?? 1;
+    masked.totalDeals = masked.totalDeals ?? 20;
+    masked.players = masked.players ?? ['Siz', 'Bot Batı', 'Bot Kuzey', 'Bot Doğu'];
+    masked.currentPlayer = masked.currentPlayer ?? 0;
+    masked.selectorIndex = masked.selectorIndex ?? 0;
+    masked.hands = masked.hands ?? [[], [], [], []];
+    masked.table = masked.table ?? [];
+    masked.currentContract = masked.currentContract ?? null;
+    masked.trumpSuit = masked.trumpSuit ?? null;
+    masked.scores = masked.scores ?? [0, 0, 0, 0];
+    masked.tricksTaken = masked.tricksTaken ?? [0, 0, 0, 0];
+    masked.history = masked.history ?? [];
+    masked.playerChoices = masked.playerChoices ?? [];
+    masked.currentDealStats = masked.currentDealStats ?? {
+        heartsTaken: [0, 0, 0, 0],
+        kingsAndJacksTaken: [0, 0, 0, 0],
+        queensTaken: [0, 0, 0, 0],
+        rifkiTakenBy: null,
+        lastTwoTricksTakers: []
+    };
+
     // Mask hands
     if (masked.hands) {
         masked.hands = masked.hands.map((hand, idx) => {

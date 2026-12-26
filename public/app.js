@@ -248,8 +248,11 @@ function runBotContractSelection() {
 function renderGame() {
     if (!gameState) return;
 
+    const currentDealNum = gameState.dealNumber || gameState.currentDeal || 1;
+    const totalDealsNum = gameState.totalDeals || 20;
+
     // Üst durum çubuğu
-    document.getElementById('status-deal').innerText = `El: ${gameState.currentDeal}/${gameState.totalDeals}`;
+    document.getElementById('status-deal').innerText = `El: ${currentDealNum}/${totalDealsNum}`;
     document.getElementById('status-contract').innerText = `Kontrat: ${gameState.currentContract ? (KingEngine.CONTRACT_NAMES[gameState.currentContract] || gameState.currentContract) : 'Seçiliyor'}`;
     
     let trumpText = '-';
@@ -259,31 +262,37 @@ function renderGame() {
     }
     document.getElementById('status-trump').innerText = `Koz: ${trumpText}`;
 
-    const turnNames = gameState.players;
-    document.getElementById('status-turn').innerText = `Sıra: ${turnNames[gameState.currentTurn]}`;
+    const turnNames = gameState.players || ['Siz', 'Bot Batı', 'Bot Kuzey', 'Bot Doğu'];
+    const activeTurnIdx = (typeof gameState.currentPlayer === 'number') ? gameState.currentPlayer : (typeof gameState.currentTurn === 'number' ? gameState.currentTurn : 0);
+    const activePlayerName = turnNames[activeTurnIdx] || turnNames[0] || '-';
+    document.getElementById('status-turn').innerText = `Sıra: ${activePlayerName}`;
 
     // Puanlar ve Löveler
-    document.getElementById('score-you').innerText = gameState.scores[0];
-    document.getElementById('score-west').innerText = gameState.scores[1];
-    document.getElementById('score-north').innerText = gameState.scores[2];
-    document.getElementById('score-east').innerText = gameState.scores[3];
+    const scores = gameState.scores || [0, 0, 0, 0];
+    document.getElementById('score-you').innerText = scores[0];
+    document.getElementById('score-west').innerText = scores[1];
+    document.getElementById('score-north').innerText = scores[2];
+    document.getElementById('score-east').innerText = scores[3];
 
-    document.getElementById('you-tricks').innerText = gameState.currentDealStats.tricksTaken[0];
-    document.getElementById('west-tricks').innerText = gameState.currentDealStats.tricksTaken[1];
-    document.getElementById('north-tricks').innerText = gameState.currentDealStats.tricksTaken[2];
-    document.getElementById('east-tricks').innerText = gameState.currentDealStats.tricksTaken[3];
+    const currentDealStats = gameState.currentDealStats || { tricksTaken: [0, 0, 0, 0], heartsTaken: [0, 0, 0, 0], kingsAndJacksTaken: [0, 0, 0, 0], queensTaken: [0, 0, 0, 0], rifkiTakenBy: null, lastTwoTricksTakers: [] };
+    const tricksTaken = gameState.tricksTaken || currentDealStats.tricksTaken || [0, 0, 0, 0];
+    document.getElementById('you-tricks').innerText = tricksTaken[0];
+    document.getElementById('west-tricks').innerText = tricksTaken[1];
+    document.getElementById('north-tricks').innerText = tricksTaken[2];
+    document.getElementById('east-tricks').innerText = tricksTaken[3];
 
     // Bot el kart sayıları
-    document.getElementById('west-count').innerText = `${gameState.hands[1].length} Kart`;
-    document.getElementById('north-count').innerText = `${gameState.hands[2].length} Kart`;
-    document.getElementById('east-count').innerText = `${gameState.hands[3].length} Kart`;
+    const hands = gameState.hands || [[], [], [], []];
+    document.getElementById('west-count').innerText = `${(hands[1] || []).length} Kart`;
+    document.getElementById('north-count').innerText = `${(hands[2] || []).length} Kart`;
+    document.getElementById('east-count').innerText = `${(hands[3] || []).length} Kart`;
 
     // Oyuncu eli
     const handContainer = document.getElementById('player-hand');
     handContainer.innerHTML = '';
     
-    const playerHand = gameState.hands[0] || [];
-    const legalMoves = (gameState.phase === 'PLAYING' && gameState.currentTurn === 0) ? KingEngine.getLegalMoves(gameState, 0) : [];
+    const playerHand = hands[0] || [];
+    const legalMoves = (gameState.phase === 'PLAYING' && activeTurnIdx === 0) ? KingEngine.getLegalMoves(gameState, 0) : [];
 
     playerHand.forEach((card) => {
         const cardEl = document.createElement('div');
@@ -293,7 +302,7 @@ function renderGame() {
         cardEl.dataset.rank = card.rank;
 
         const isLegal = legalMoves.some(m => m.suit === card.suit && m.rank === card.rank);
-        const isMyTurn = (gameState.phase === 'PLAYING' && gameState.currentTurn === 0 && !showingCompletedTrick);
+        const isMyTurn = (gameState.phase === 'PLAYING' && activeTurnIdx === 0 && !showingCompletedTrick);
 
         if (isMyTurn) {
             if (isLegal) {

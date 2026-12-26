@@ -119,7 +119,22 @@ const KingEngine = {
             });
         }
 
-        state.selectorIndex = (state.dealNumber - 1) % 4;
+        if (state.dealNumber === 1) {
+            state.firstDealStarter = 0;
+            for (let i = 0; i < 4; i++) {
+                const hasTwoOfDiamonds = state.hands[i].some(card => card.suit === 'D' && card.rank === 2);
+                if (hasTwoOfDiamonds) {
+                    state.firstDealStarter = i;
+                    break;
+                }
+            }
+        }
+
+        if (typeof state.firstDealStarter !== 'number') {
+            state.firstDealStarter = 0;
+        }
+
+        state.selectorIndex = (state.firstDealStarter + state.dealNumber - 1) % 4;
         state.currentPlayer = state.selectorIndex;
         state.trickNumber = 1;
         state.table = [];
