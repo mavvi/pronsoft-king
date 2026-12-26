@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [Faz 12] - 2024-06-10
+- **Modern Giriş/Lobi Akışı & Google OAuth Hazırlığı**: `public/index.html` ve `public/styles.css` güncellenerek ekran tabanlı modern kimlik doğrulama (`#auth-screen`) ve lobi (`#lobby-screen`) mimarisi kuruldu. Google ile Giriş yap (OAuth simülasyonu) ve Misafir Olarak Oyna ("Tekli Oyna" / "Online") butonları eklendi.
+- **Mobil Responsive Zümrüt Çuha Masa Tasarımı**: Mobil cihazlar, tabletler ve masaüstü ekranlar için `#king-table` grid ve flex yerleşimleri optimize edildi; kartlar ve butonlar taşmadan esnek biçimde konumlandırıldı.
+- **Dokümantasyon Güncellemeleri**: `README.md`, `CHANGELOG.md` ve `ROADMAP.md` dosyaları güncellendi.
+- **Test Doğrulaması**: `node --test tests/king-engine.test.mjs` testleri başarıyla doğrulandı.
+
 ## [Faz 11] - 2024-06-07
 - **Online Lobi Arayüzü & Çok Oyunculu Senkronizasyon**: `public/index.html` içinde `Online Oyna` butonu ve `#online-modal` ile canlı oda oluşturma, katılma ve oyun başlatma UI eklendi. WebSocket üzerinden gerçek zamanlı oyun durumu senkronizasyonu (`server/` dizinindeki sıfır bağımlılık WebSocket sunucusu) sağlandı. Oda bekleme ekranı, otomatik bot doldurma, odadan ayrılma ve host kontrol butonları (`startOnlineGameAsHost`) entegre edildi.
 - **Durum Güncellemeleri**: `STATE_UPDATE` mesajları ile eller, kontratlar ve löve bilgileri tüm katılımcılara anlık iletiliyor.

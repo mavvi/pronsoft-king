@@ -27,3 +27,7 @@ Bot Kuzey üst ortada, Bot Batı sol ortada, Bot Doğu sağ ortada; masaya atıl
 ## Faz 11 — Online Lobi Arayüzü, Canlı Oda Bağlantısı & Çok Oyunculu Senkronizasyon — tamamlandı
 
 Üst menüde Online Oyna butonu, Oda Kur / Oda Kodu ile Katıl modalı, koltuk ve hazır durumu, WebSocket istemci senkronizasyonu.
+
+## Faz 12 — Modern Giriş/Lobi Akışı, Google OAuth Hazırlığı & Mobil Responsive Tasarım — tamamlandı
+
+Doğrudan masa yerine Google ile Giriş / Misafir Girişi ekranı, Tekli (AI) veya Online Çok Oyunculu mod seçimi, Oda/Masa Lobisi ve cep telefonu uyumlu responsive tasarım.
