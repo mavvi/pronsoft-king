@@ -295,8 +295,7 @@ function handleClientMessage(client, msg) {
             case 'CHAT_MESSAGE': {
                 const room = getRoomByClient(client);
                 if (!room) throw new Error('Oda bulunamadı.');
-                const player = room.players.find(p => p.clientId === client.clientId);
-                const senderName = player ? player.name : 'Misafir';
+                const senderName = room.players.find(p => p.seatIndex === client.seatIndex)?.name || msg.sender || 'Oyuncu';
                 if (text && text.trim()) {
                     broadcastChatMessage(room.roomId, senderName, text.trim());
                 }
