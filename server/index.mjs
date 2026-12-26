@@ -113,7 +113,7 @@ function sendWsMessage(socket, obj) {
 }
 
 server.on('upgrade', (req, socket, head) => {
-    if (req.url !== '/ws') {
+    if (req.url !== '/ws' && req.url !== '/') {
         socket.destroy();
         return;
     }
