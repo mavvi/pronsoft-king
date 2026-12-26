@@ -86,6 +86,20 @@ function broadcastRoomState(room) {
     }
 }
 
+function broadcastChatMessage(roomId, sender, text) {
+    const chatMsg = {
+        type: 'CHAT_MESSAGE',
+        sender,
+        text,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+    for (const client of clients.values()) {
+        if (client.roomId === roomId) {
+            sendWsMessage(client.socket, chatMsg);
+        }
+    }
+}
+
 function sendWsMessage(socket, obj) {
     if (!socket || !socket.writable) return;
     const jsonStr = JSON.stringify(obj);
@@ -249,7 +263,7 @@ function processClientBuffer(client) {
 }
 
 function handleClientMessage(client, msg) {
-    const { type, roomId, playerName, totalDeals, contract, cardIndex } = msg;
+    const { type, roomId, playerName, totalDeals, contract, cardIndex, text } = msg;
 
     try {
         switch (type) {
@@ -269,11 +283,23 @@ function handleClientMessage(client, msg) {
                 break;
             }
             case 'START_GAME': {
-                const room = startRoomWithBots(roomId, client.clientId, totalDeals || 20);
+                const room = getRoomByClient(client) || getRoom(roomId);
+                if (!room) throw new Error('Oda bulunamadı.');
+                startRoomWithBots(room.roomId, client.clientId, room.totalDeals || 20);
                 broadcastRoomState(room);
                 processBotTurnsIfNeeded(room, (r) => {
                     broadcastRoomState(r);
                 });
+                break;
+            }
+            case 'CHAT_MESSAGE': {
+                const room = getRoomByClient(client);
+                if (!room) throw new Error('Oda bulunamadı.');
+                const player = room.players.find(p => p.clientId === client.clientId);
+                const senderName = player ? player.name : 'Misafir';
+                if (text && text.trim()) {
+                    broadcastChatMessage(room.roomId, senderName, text.trim());
+                }
                 break;
             }
             case 'SELECT_CONTRACT': {

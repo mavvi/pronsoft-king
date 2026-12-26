@@ -599,20 +599,36 @@ function handleServerMessage(msg) {
             }
             break;
 
+        case 'CHAT_MESSAGE': {
+            appendChatMessage(msg.sender, msg.text, msg.time);
+            break;
+        }
+
         case 'STATE_UPDATE':
             isOnlineMode = true;
             gameState = msg.gameState;
             window.gameState = gameState;
-            closeModal('online-modal');
-            showScreen('king-table');
-            renderGame();
-            if (gameState.phase === 'CONTRACT_SELECTION' && gameState.selectorIndex === onlinePlayerSeat) {
-                openModal('contract-modal');
-                updateContractModalInfo();
-            } else if (gameState.phase === 'DEAL_END') {
-                openDealSummary();
-            } else if (gameState.phase === 'GAME_END') {
-                openGameEndSummary();
+            if (msg.room && msg.room.status === 'WAITING') {
+                // Stay in waiting room, update seats
+                onlineRoomCode = msg.room.roomId;
+                document.getElementById('lobby-room-code-badge').innerText = onlineRoomCode;
+                document.getElementById('online-view-main').style.display = 'none';
+                document.getElementById('online-view-lobby').style.display = 'block';
+                renderLobbySeats(msg.room.players || []);
+                const hc = document.getElementById('host-controls');
+                if (hc) hc.style.display = 'block';
+            } else {
+                closeModal('online-modal');
+                showScreen('king-table');
+                renderGame();
+                if (gameState.phase === 'CONTRACT_SELECTION' && gameState.selectorIndex === onlinePlayerSeat) {
+                    openModal('contract-modal');
+                    updateContractModalInfo();
+                } else if (gameState.phase === 'DEAL_END') {
+                    openDealSummary();
+                } else if (gameState.phase === 'GAME_END') {
+                    openGameEndSummary();
+                }
             }
             break;
 
@@ -623,6 +639,38 @@ function handleServerMessage(msg) {
         default:
             break;
     }
+}
+
+window.copyRoomCode = function() {
+    if (!onlineRoomCode) return;
+    navigator.clipboard.writeText(onlineRoomCode).then(() => {
+        showToast("Oda kodu panoya kopyalandı!", true);
+    }).catch(() => {
+        showToast(`Oda kodu: ${onlineRoomCode}`);
+    });
+};
+
+window.sendRoomChatMessage = function() {
+    const input = document.getElementById('room-chat-input');
+    if (!input) return;
+    const text = input.value.trim();
+    if (!text) return;
+    sendWsMessage('CHAT_MESSAGE', { roomId: onlineRoomCode, text });
+    input.value = '';
+};
+
+function appendChatMessage(sender, text, time) {
+    const chatContainer = document.getElementById('room-chat-messages');
+    if (!chatContainer) return;
+    const div = document.createElement('div');
+    div.style.marginBottom = '4px';
+    div.innerHTML = `<span style="color: #aaa; font-size: 0.75rem;">[${time || ''}]</span> <strong style="color: gold;">${sender}:</strong> ${escapeHtml(text)}`;
+    chatContainer.appendChild(div);
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+}
+
+function escapeHtml(str) {
+    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function renderLobbySeats(players) {
