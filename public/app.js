@@ -107,6 +107,7 @@ window.handleGoogleLogin = function() {
     // Fallback if GOOGLE_CLIENT_ID is not set or not loaded
     const nameInput = document.getElementById('player-nickname-input');
     currentPlayerName = nameInput && nameInput.value.trim() ? nameInput.value.trim() : 'Google Oyuncusu';
+    localStorage.setItem('king_user', JSON.stringify({ name: currentPlayerName, provider: 'google' }));
     showToast(`Google ile giriş yapıldı: ${currentPlayerName} (Hızlı Akış)`, true);
     initLobby();
 };
@@ -124,6 +125,7 @@ function handleGoogleCredential(response) {
         }).join(''));
         const profile = JSON.parse(jsonPayload);
         currentPlayerName = profile.name || profile.email || 'Google Oyuncusu';
+        localStorage.setItem('king_user', JSON.stringify({ name: currentPlayerName, provider: 'google', picture: profile.picture }));
         if (profile.picture) {
             const avatarEl = document.getElementById('lobby-avatar');
             if (avatarEl) {
@@ -136,6 +138,7 @@ function handleGoogleCredential(response) {
         console.error("JWT decode error:", e);
         const nameInput = document.getElementById('player-nickname-input');
         currentPlayerName = nameInput && nameInput.value.trim() ? nameInput.value.trim() : 'Google Oyuncusu';
+        localStorage.setItem('king_user', JSON.stringify({ name: currentPlayerName, provider: 'google' }));
         showToast(`Google hesabı ile bağlanıldı: ${currentPlayerName}`, true);
         initLobby();
     }
@@ -144,11 +147,14 @@ function handleGoogleCredential(response) {
 window.handleGuestLogin = function() {
     const nameInput = document.getElementById('player-nickname-input');
     currentPlayerName = nameInput && nameInput.value.trim() ? nameInput.value.trim() : 'Misafir Oyuncu';
+    localStorage.setItem('king_user', JSON.stringify({ name: currentPlayerName, provider: 'guest' }));
     showToast(`Misafir olarak giriş yapıldı: ${currentPlayerName}`, true);
     initLobby();
 };
 
 window.handleLogout = function() {
+    localStorage.removeItem('king_user');
+    localStorage.removeItem('king_online_session');
     showToast("Hesaptan çıkış yapıldı.");
     showScreen('auth-screen');
 };
@@ -346,8 +352,9 @@ function renderGame() {
         cardEl.dataset.rank = card.rank;
 
         const isLegal = legalMoves.some(m => m.suit === card.suit && m.rank === card.rank);
+        const mySeat = isOnlineMode ? onlinePlayerSeat : 0;
         const turnCheckVal = (typeof gameState.currentPlayer === 'number') ? gameState.currentPlayer : gameState.currentTurn;
-        const isMyTurn = (gameState.phase === 'PLAYING' && (isOnlineMode ? turnCheckVal !== onlinePlayerSeat : turnCheckVal !== 0) === false && !showingCompletedTrick);
+        const isMyTurn = (gameState.phase === 'PLAYING' && turnCheckVal === mySeat && !showingCompletedTrick);
 
         if (isMyTurn) {
             if (isLegal) {
@@ -407,13 +414,13 @@ function onPlayerCardClick(card) {
 
 function playHumanCard(card) {
     if (showingCompletedTrick || gameState.phase !== 'PLAYING') return;
+    const mySeat = isOnlineMode ? onlinePlayerSeat : 0;
     const turnVal = (typeof gameState.currentPlayer === 'number') ? gameState.currentPlayer : gameState.currentTurn;
-    const expectedTurn = isOnlineMode ? onlinePlayerSeat : 0;
-    if (turnVal !== expectedTurn) return;
+    if (turnVal !== mySeat) return;
 
     playSound('card');
     if (isOnlineMode) {
-        sendWsMessage('PLAY_CARD', { roomId: onlineRoomCode, card });
+        sendWsMessage('PLAY_CARD', { roomId: onlineRoomCode, card: { suit: card.suit, rank: card.rank } });
     } else {
         const res = KingEngine.playCard(gameState, 0, card);
         if (!res.success) {
@@ -627,15 +634,16 @@ window.joinOnlineRoom = function() {
         showToast("Lütfen geçerli bir oda kodu girin.");
         return;
     }
-    sendWsMessage('JOIN_ROOM', { roomCode: code, nickname });
+    sendWsMessage('JOIN_ROOM', { roomId: code, nickname });
 };
 
 window.leaveOnlineRoom = function() {
     if (onlineRoomCode) {
-        sendWsMessage('LEAVE_ROOM', { roomCode: onlineRoomCode });
+        sendWsMessage('LEAVE_ROOM', { roomId: onlineRoomCode });
     }
     onlineRoomCode = null;
     isOnlineMode = false;
+    localStorage.removeItem('king_online_session');
     document.getElementById('online-view-main').style.display = 'block';
     document.getElementById('online-view-lobby').style.display = 'none';
     showToast("Odadan ayrıldınız.");
@@ -643,7 +651,7 @@ window.leaveOnlineRoom = function() {
 
 window.startOnlineGameAsHost = function() {
     if (onlineRoomCode) {
-        sendWsMessage('START_GAME', { roomCode: onlineRoomCode });
+        sendWsMessage('START_GAME', { roomId: onlineRoomCode });
     }
 };
 

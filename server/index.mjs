@@ -172,17 +172,19 @@ server.on('upgrade', (req, socket, head) => {
 
     socket.on('close', () => {
         if (client.roomId) {
-            // find room and notify
             const roomId = client.roomId;
-            leaveRoom(client.clientId);
-            // Re-fetch or broadcast
+            leaveRoom(client.clientId, (r) => {
+                broadcastRoomState(r);
+            });
         }
         clients.delete(clientKey);
     });
 
     socket.on('error', () => {
         if (client.roomId) {
-            leaveRoom(client.clientId);
+            leaveRoom(client.clientId, (r) => {
+                broadcastRoomState(r);
+            });
         }
         clients.delete(clientKey);
     });
@@ -280,6 +282,31 @@ function handleClientMessage(client, msg) {
                 const playerEntry = room.players.find(p => p.clientId === client.clientId);
                 client.seatIndex = playerEntry ? playerEntry.seatIndex : 0;
                 broadcastRoomState(room);
+                break;
+            }
+            case 'REJOIN_ROOM': {
+                const { roomId, seatIndex, playerName } = msg;
+                const room = getRoom(roomId);
+                if (!room) throw new Error('Oda bulunamadı.');
+                const player = room.players.find(p => p.seatIndex === seatIndex);
+                if (!player) throw new Error('Oyuncu koltuğu bulunamadı.');
+
+                client.roomId = room.roomId;
+                client.seatIndex = seatIndex;
+                player.clientId = client.clientId;
+                player.connected = true;
+                player.isBot = false;
+                if (playerName) player.name = playerName;
+
+                if (player.disconnectTimeout) {
+                    clearTimeout(player.disconnectTimeout);
+                    player.disconnectTimeout = null;
+                }
+
+                broadcastRoomState(room);
+                processBotTurnsIfNeeded(room, (r) => {
+                    broadcastRoomState(r);
+                });
                 break;
             }
             case 'START_GAME': {

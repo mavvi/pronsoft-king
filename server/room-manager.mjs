@@ -67,18 +67,32 @@ export function joinRoom(roomId, clientId, playerName = 'Oyuncu') {
     return room;
 }
 
-export function leaveRoom(clientId) {
+export function leaveRoom(clientId, broadcastCallback) {
     for (const [roomId, room] of rooms.entries()) {
         const pIndex = room.players.findIndex(p => p.clientId === clientId);
         if (pIndex !== -1) {
-            room.players[pIndex].connected = false;
+            const player = room.players[pIndex];
+            player.connected = false;
+
+            if (room.status === 'PLAYING' && !player.isBot) {
+                if (player.disconnectTimeout) clearTimeout(player.disconnectTimeout);
+                player.disconnectTimeout = setTimeout(() => {
+                    if (!player.connected && room.status === 'PLAYING') {
+                        player.isBot = true;
+                        if (broadcastCallback) broadcastCallback(room);
+                        processBotTurnsIfNeeded(room, broadcastCallback);
+                    }
+                }, 60000);
+            }
+
             // If host left and others remain, transfer host
-            if (room.players[pIndex].clientId === room.hostClientId) {
+            if (player.clientId === room.hostClientId) {
                 const activePlayer = room.players.find(p => p.connected);
                 if (activePlayer) {
-                    room.hostclientId = activePlayer.clientId;
+                    room.hostClientId = activePlayer.clientId;
                 }
             }
+
             // If all disconnected, cleanup room after a short while or immediately
             const anyConnected = room.players.some(p => p.connected);
             if (!anyConnected && room.status === 'WAITING') {
