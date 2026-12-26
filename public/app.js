@@ -346,12 +346,13 @@ function renderGame() {
         cardEl.dataset.rank = card.rank;
 
         const isLegal = legalMoves.some(m => m.suit === card.suit && m.rank === card.rank);
-        const isMyTurn = (gameState.phase === 'PLAYING' && activeTurnIdx === 0 && !showingCompletedTrick);
+        const turnCheckVal = (typeof gameState.currentPlayer === 'number') ? gameState.currentPlayer : gameState.currentTurn;
+        const isMyTurn = (gameState.phase === 'PLAYING' && (isOnlineMode ? turnCheckVal !== onlinePlayerSeat : turnCheckVal !== 0) === false && !showingCompletedTrick);
 
         if (isMyTurn) {
             if (isLegal) {
                 cardEl.classList.add('legal');
-                cardEl.onclick = () => onPlayerCardClick(card);
+                cardEl.onclick = () => playHumanCard(card);
             } else {
                 cardEl.classList.add('illegal');
                 cardEl.onclick = () => showToast("Bu kartı bu elde oynayamazsınız (kural ihlali).");
@@ -401,23 +402,34 @@ function renderGame() {
 }
 
 function onPlayerCardClick(card) {
-    if (showingCompletedTrick || gameState.currentTurn !== 0 || gameState.phase !== 'PLAYING') return;
+    playHumanCard(card);
+}
+
+function playHumanCard(card) {
+    if (showingCompletedTrick || gameState.phase !== 'PLAYING') return;
+    const turnVal = (typeof gameState.currentPlayer === 'number') ? gameState.currentPlayer : gameState.currentTurn;
+    const expectedTurn = isOnlineMode ? onlinePlayerSeat : 0;
+    if (turnVal !== expectedTurn) return;
 
     playSound('card');
-    const res = KingEngine.playCard(gameState, 0, card);
-    if (!res.success) {
-        showToast(res.message || "Geçersiz hamle!");
-        return;
-    }
-
-    renderGame();
-
-    if (gameState.table.length === 0) {
-        showingCompletedTrick = true;
-        renderGame();
-        handleTrickEnd();
+    if (isOnlineMode) {
+        sendWsMessage('PLAY_CARD', { roomId: onlineRoomCode, card });
     } else {
-        checkBotTurn();
+        const res = KingEngine.playCard(gameState, 0, card);
+        if (!res.success) {
+            showToast(res.message || "Geçersiz hamle!");
+            return;
+        }
+
+        renderGame();
+
+        if (gameState.table.length === 0) {
+            showingCompletedTrick = true;
+            renderGame();
+            handleTrickEnd();
+        } else {
+            checkBotTurn();
+        }
     }
 }
 
