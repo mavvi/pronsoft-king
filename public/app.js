@@ -413,31 +413,32 @@ function onPlayerCardClick(card) {
 }
 
 function playHumanCard(card) {
-    if (!isOnlineMode && showingCompletedTrick) return;
+    if (isOnlineMode) {
+        playSound('card');
+        sendWsMessage('PLAY_CARD', { roomId: onlineRoomCode, card: { suit: card.suit, rank: card.rank } });
+        return;
+    }
+    if (showingCompletedTrick) return;
     if (gameState.phase !== 'PLAYING') return;
-    const mySeat = isOnlineMode ? onlinePlayerSeat : 0;
+    const mySeat = 0;
     const turnVal = (typeof gameState.currentPlayer === 'number') ? gameState.currentPlayer : gameState.currentTurn;
     if (turnVal !== mySeat) return;
 
     playSound('card');
-    if (isOnlineMode) {
-        sendWsMessage('PLAY_CARD', { roomId: onlineRoomCode, card: { suit: card.suit, rank: card.rank } });
-    } else {
-        const res = KingEngine.playCard(gameState, 0, card);
-        if (!res.success) {
-            showToast(res.message || "Geçersiz hamle!");
-            return;
-        }
+    const res = KingEngine.playCard(gameState, 0, card);
+    if (!res.success) {
+        showToast(res.message || "Geçersiz hamle!");
+        return;
+    }
 
+    renderGame();
+
+    if (gameState.table.length === 0) {
+        showingCompletedTrick = true;
         renderGame();
-
-        if (gameState.table.length === 0) {
-            showingCompletedTrick = true;
-            renderGame();
-            handleTrickEnd();
-        } else {
-            checkBotTurn();
-        }
+        handleTrickEnd();
+    } else {
+        checkBotTurn();
     }
 }
 
@@ -698,7 +699,8 @@ function handleServerMessage(msg) {
                 closeModal('online-modal');
                 showScreen('king-table');
                 renderGame();
-                if (gameState.phase === 'CONTRACT_SELECTION' && gameState.selectorIndex === onlinePlayerSeat) {
+                if (gameState && gameState.phase === 'CONTRACT_SELECTION' && gameState.selectorIndex === onlinePlayerSeat) {
+                    closeModal('online-modal');
                     openModal('contract-modal');
                     updateContractModalInfo();
                 } else if (gameState.phase === 'DEAL_END') {
