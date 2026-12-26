@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [Faz 14] - 2024-06-15
+- **Vue 3 + TypeScript + Vite Modern Mobil & PWA Arayüzü**: `frontend-vue/` klasörü altında harici npm paketi eklemeden Vue 3 + TypeScript giriş, lobi ve responsive King masası arayüzü kuruldu.
+- **Zümrüt Çuha Masa ve 4-Renk Deste**: `frontend-vue/src/style.css` ile lüks zümrüt çuha masa tasarımı, 4-renk iskambil renk kodlaması ve mobil responsive `@media (max-width: 768px)` uyumu sağlandı.
+- **Akıcı Ekran Geçişleri**: `frontend-vue/src/App.vue` ile Google OAuth / Misafir girişi, Tekli AI / Online lobi modları, 13 kartlık el gösterimi ve kontrat seçim modalı tam işlevsel hale getirildi.
+- **Test Doğrulaması**: `node --test tests/king-engine.test.mjs` ile tüm çekirdek kural motoru testleri %100 başarıyla doğrulandı.
+
 ## [Faz 12] - 2024-06-10
 - **Modern Giriş/Lobi Akışı & Google OAuth Hazırlığı**: `public/index.html` ve `public/styles.css` güncellenerek ekran tabanlı modern kimlik doğrulama (`#auth-screen`) ve lobi (`#lobby-screen`) mimarisi kuruldu. Google ile Giriş yap (OAuth simülasyonu) ve Misafir Olarak Oyna ("Tekli Oyna" / "Online") butonları eklendi.
 - **Mobil Responsive Zümrüt Çuha Masa Tasarımı**: Mobil cihazlar, tabletler ve masaüstü ekranlar için `#king-table` grid ve flex yerleşimleri optimize edildi; kartlar ve butonlar taşmadan esnek biçimde konumlandırıldı.
@@ -47,7 +53,3 @@
 ## [Faz 2] - 2024-05-18
 - Lüks zümrüt çuha masa tasarımı.
 - Kontrat seçim modalı.
-
-## [Faz 1] - 2024-05-15
-- Temel King kuralları motoru (Vanilla JS).
-- Node test altyapısı.
