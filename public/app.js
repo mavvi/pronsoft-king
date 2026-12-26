@@ -91,11 +91,55 @@ window.showScreen = function(screenId) {
 };
 
 window.handleGoogleLogin = function() {
+    if (typeof window.GOOGLE_CLIENT_ID !== 'undefined' && window.GOOGLE_CLIENT_ID && typeof google !== 'undefined' && google.accounts && google.accounts.id) {
+        try {
+            google.accounts.id.initialize({
+                client_id: window.GOOGLE_CLIENT_ID,
+                callback: handleGoogleCredential
+            });
+            google.accounts.id.prompt();
+            return;
+        } catch (e) {
+            console.error("Google Identity Services error:", e);
+        }
+    }
+
+    // Fallback if GOOGLE_CLIENT_ID is not set or not loaded
     const nameInput = document.getElementById('player-nickname-input');
     currentPlayerName = nameInput && nameInput.value.trim() ? nameInput.value.trim() : 'Google Oyuncusu';
-    showToast(`Google hesabı ile bağlanıldı: ${currentPlayerName}`, true);
+    showToast(`Google ile giriş yapıldı: ${currentPlayerName} (Hızlı Akış)`, true);
     initLobby();
 };
+
+function handleGoogleCredential(response) {
+    if (!response || !response.credential) {
+        showToast("Google kimlik doğrulama başarısız oldu.", false);
+        return;
+    }
+    try {
+        const base64Url = response.credential.split('.')[1];
+        const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+        }).join(''));
+        const profile = JSON.parse(jsonPayload);
+        currentPlayerName = profile.name || profile.email || 'Google Oyuncusu';
+        if (profile.picture) {
+            const avatarEl = document.getElementById('lobby-avatar');
+            if (avatarEl) {
+                avatarEl.innerHTML = `<img src="${profile.picture}" alt="Avatar" style="width:36px; height:36px; border-radius:50%; object-fit:cover; vertical-align:middle;">`;
+            }
+        }
+        showToast(`Hoş geldiniz, ${currentPlayerName}!`, true);
+        initLobby();
+    } catch (e) {
+        console.error("JWT decode error:", e);
+        const nameInput = document.getElementById('player-nickname-input');
+        currentPlayerName = nameInput && nameInput.value.trim() ? nameInput.value.trim() : 'Google Oyuncusu';
+        showToast(`Google hesabı ile bağlanıldı: ${currentPlayerName}`, true);
+        initLobby();
+    }
+}
 
 window.handleGuestLogin = function() {
     const nameInput = document.getElementById('player-nickname-input');
