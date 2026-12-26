@@ -413,7 +413,8 @@ function onPlayerCardClick(card) {
 }
 
 function playHumanCard(card) {
-    if (showingCompletedTrick || gameState.phase !== 'PLAYING') return;
+    if (!isOnlineMode && showingCompletedTrick) return;
+    if (gameState.phase !== 'PLAYING') return;
     const mySeat = isOnlineMode ? onlinePlayerSeat : 0;
     const turnVal = (typeof gameState.currentPlayer === 'number') ? gameState.currentPlayer : gameState.currentTurn;
     if (turnVal !== mySeat) return;
@@ -681,6 +682,9 @@ function handleServerMessage(msg) {
             isOnlineMode = true;
             gameState = msg.gameState;
             window.gameState = gameState;
+            if (gameState && gameState.table && gameState.table.length > 0) {
+                showingCompletedTrick = false;
+            }
             if (msg.room && msg.room.status === 'WAITING') {
                 // Stay in waiting room, update seats
                 onlineRoomCode = msg.room.roomId;
