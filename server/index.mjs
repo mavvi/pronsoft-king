@@ -14,7 +14,9 @@ import {
     getMaskedState,
     handleSelectContract,
     handlePlayCard,
-    processBotTurnsIfNeeded
+    processBotTurnsIfNeeded,
+    nextDeal,
+    getPublicRooms
 } from './room-manager.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -37,7 +39,45 @@ const MIME_TYPES = {
 const clients = new Map(); // clientKey -> { socket, clientId, roomId, seatIndex }
 const roomsMapRef = new Map(); // For broadcasting rooms if needed
 
+// ---- Gelişmiş Loglama ve Hata Takip Sistemi ----
+const DATA_DIR = path.join(__dirname, '..', 'data');
+const LOGS_DIR = path.join(__dirname, '..', 'logs');
+try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
+try { fs.mkdirSync(LOGS_DIR, { recursive: true }); } catch (e) {}
+
+const logBuffer = []; // Son 200 kayıt bellekte
+function logEvent(level, eventType, details) {
+    const entry = {
+        time: new Date().toISOString(),
+        level: level || 'info',
+        event: eventType || 'GENERAL',
+        details: details || null
+    };
+    logBuffer.push(entry);
+    if (logBuffer.length > 200) logBuffer.shift();
+
+    const logLine = JSON.stringify(entry) + '\n';
+    try {
+        fs.appendFileSync(path.join(LOGS_DIR, 'king.log'), logLine);
+        fs.appendFileSync(path.join(DATA_DIR, 'server.log'), logLine);
+    } catch (e) {}
+
+    if (level === 'error') {
+        console.error(`[${entry.time}] [ERROR] [${entry.event}]`, details);
+    } else {
+        console.log(`[${entry.time}] [${entry.level.toUpperCase()}] [${entry.event}]`, details);
+    }
+}
+
 const server = http.createServer((req, res) => {
+    const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    if (parsedUrl.pathname === '/api/logs') {
+        const last100 = logBuffer.slice(-100);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ success: true, count: last100.length, logs: last100 }, null, 2));
+        return;
+    }
+
     let filePath = path.join(PUBLIC_DIR, req.url === '/' ? 'index.html' : req.url);
     
     if (!filePath.startsWith(PUBLIC_DIR)) {
@@ -175,9 +215,9 @@ server.on('upgrade', (req, socket, head) => {
 
     socket.on('close', () => {
         if (client.roomId) {
-            const roomId = client.roomId;
             leaveRoom(client.clientId, (r) => {
                 broadcastRoomState(r);
+                broadcastRoomList();
             });
         }
         clients.delete(clientKey);
@@ -187,6 +227,7 @@ server.on('upgrade', (req, socket, head) => {
         if (client.roomId) {
             leaveRoom(client.clientId, (r) => {
                 broadcastRoomState(r);
+                broadcastRoomList();
             });
         }
         clients.delete(clientKey);
@@ -268,23 +309,29 @@ function processClientBuffer(client) {
 }
 
 function handleClientMessage(client, msg) {
-    const { type, roomId, playerName, totalDeals, contract, cardIndex, card, text } = msg;
+    const { type, roomId, playerName, nickname, totalDeals, visibility, contract, cardIndex, card, text, limit, message, stack, context } = msg;
 
     try {
         switch (type) {
             case 'CREATE_ROOM': {
-                const room = createRoom(client.clientId, playerName, totalDeals || 20);
+                const roomName = playerName || nickname || 'Oyuncu 1';
+                const room = createRoom(client.clientId, roomName, totalDeals || 20, visibility || 'private');
                 client.roomId = room.roomId;
                 client.seatIndex = 0;
                 broadcastRoomState(room);
+                broadcastRoomList();
+                logEvent('info', 'CREATE_ROOM', { roomId: room.roomId, visibility: room.visibility, host: roomName });
                 break;
             }
             case 'JOIN_ROOM': {
-                const room = joinRoom(roomId, client.clientId, playerName);
+                const roomName = playerName || nickname || 'Oyuncu';
+                const room = joinRoom(roomId, client.clientId, roomName);
                 client.roomId = room.roomId;
                 const playerEntry = room.players.find(p => p.clientId === client.clientId);
                 client.seatIndex = playerEntry ? playerEntry.seatIndex : 0;
                 broadcastRoomState(room);
+                broadcastRoomList();
+                logEvent('info', 'JOIN_ROOM', { roomId: room.roomId, playerName: roomName, seatIndex: client.seatIndex });
                 break;
             }
             case 'REJOIN_ROOM': {
@@ -299,27 +346,34 @@ function handleClientMessage(client, msg) {
                 player.clientId = client.clientId;
                 player.connected = true;
                 player.isBot = false;
-                if (playerName) player.name = playerName;
+                if (playerName || nickname) player.name = playerName || nickname;
 
                 if (player.disconnectTimeout) {
                     clearTimeout(player.disconnectTimeout);
                     player.disconnectTimeout = null;
                 }
+                if (seatIndex === 0) room.hostClientId = client.clientId;
 
                 broadcastRoomState(room);
                 processBotTurnsIfNeeded(room, (r) => {
                     broadcastRoomState(r);
                 });
+                logEvent('info', 'REJOIN_ROOM', { roomId, seatIndex, playerName: player.name });
                 break;
             }
             case 'START_GAME': {
                 const room = getRoomByClient(client) || getRoom(roomId);
                 if (!room) throw new Error('Oda bulunamadı.');
+                if (room.hostClientId !== client.clientId && client.seatIndex !== 0) {
+                    throw new Error('Sadece oda kurucusu oyunu başlatabilir.');
+                }
                 startRoomWithBots(room.roomId, client.clientId, room.totalDeals || 20);
                 broadcastRoomState(room);
+                broadcastRoomList();
                 processBotTurnsIfNeeded(room, (r) => {
                     broadcastRoomState(r);
                 });
+                logEvent('info', 'START_GAME', { roomId: room.roomId, totalDeals: room.totalDeals });
                 break;
             }
             case 'CHAT_MESSAGE': {
@@ -332,7 +386,6 @@ function handleClientMessage(client, msg) {
                 break;
             }
             case 'SELECT_CONTRACT': {
-                // Find room by client
                 const room = getRoomByClient(client);
                 if (!room) throw new Error('Oda bulunamadı.');
                 handleSelectContract(room.roomId, client.seatIndex, contract);
@@ -340,6 +393,7 @@ function handleClientMessage(client, msg) {
                 processBotTurnsIfNeeded(room, (r) => {
                     broadcastRoomState(r);
                 });
+                logEvent('info', 'SELECT_CONTRACT', { roomId: room.roomId, seatIndex: client.seatIndex, contract });
                 break;
             }
             case 'PLAY_CARD': {
@@ -351,16 +405,34 @@ function handleClientMessage(client, msg) {
                 processBotTurnsIfNeeded(room, (r) => {
                     broadcastRoomState(r);
                 });
+                logEvent('info', 'PLAY_CARD', { roomId: room.roomId, seatIndex: client.seatIndex, card: cardParam });
+                break;
+            }
+            case 'CLIENT_ERROR': {
+                logEvent('error', 'CLIENT_ERROR', { message: message || 'client error', stack, context });
+                break;
+            }
+            case 'GET_ERROR_LOG': {
+                sendWsMessage(client.socket, { type: 'ERROR_LOG', entries: errorLog.slice(-(limit || 50)) });
                 break;
             }
             default:
                 console.warn('Unknown message type:', type);
         }
     } catch (err) {
+        logEvent('error', 'server', err.message || 'Bir hata oluştu.', { stack: err.stack, type });
         sendWsMessage(client.socket, {
             type: 'ERROR',
             message: err.message || 'Bir hata oluştu.'
         });
+    }
+}
+
+function broadcastRoomList() {
+    const list = getPublicRooms();
+    const msg = { type: 'ROOM_LIST', rooms: list };
+    for (const client of clients.values()) {
+        sendWsMessage(client.socket, msg);
     }
 }
 
