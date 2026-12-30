@@ -190,3 +190,48 @@ func (m *Manager) GetLeaderboard() []LeaderboardEntry {
 	}
 	return entries
 }
+
+func (m *Manager) UpdatePlayer(name string, points, gamesPlayed, wins, bestScore int) error {
+	clean := strings.TrimSpace(name)
+	if clean == "" {
+		return os.ErrInvalid
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, exists := m.stats[clean]
+	if !exists {
+		s = &PlayerStats{}
+		m.stats[clean] = s
+	}
+	s.Points = points
+	s.GamesPlayed = gamesPlayed
+	s.Wins = wins
+	s.BestScore = bestScore
+	s.LastPlayed = time.Now().UTC().Format(time.RFC3339)
+	m.persistLocked()
+	return nil
+}
+
+func (m *Manager) DeletePlayer(name string) bool {
+	clean := strings.TrimSpace(name)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.stats[clean]; !exists {
+		return false
+	}
+	delete(m.stats, clean)
+	m.persistLocked()
+	return true
+}
+
+func (m *Manager) Reset() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	backupName := "league-backup-" + time.Now().UTC().Format("20060102-150405") + ".json"
+	if raw, err := json.MarshalIndent(m.stats, "", "  "); err == nil {
+		_ = writeAtomic(filepath.Join(m.dataDir, backupName), raw)
+	}
+	m.stats = make(map[string]*PlayerStats)
+	m.persistLocked()
+	return backupName
+}

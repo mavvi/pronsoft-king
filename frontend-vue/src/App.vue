@@ -23,8 +23,9 @@ import {
   getSmartHint,
   computeLeaguePoints
 } from './kingEngine'
+import AdminDashboard from './components/AdminDashboard.vue'
 
-type ScreenType = 'auth' | 'lobby' | 'waiting' | 'table'
+type ScreenType = 'auth' | 'lobby' | 'waiting' | 'table' | 'admin'
 
 interface OnlineRoomPlayer {
   seatIndex: number
@@ -76,6 +77,17 @@ const QUOTA_KEYS = ['EL_ALMAZ', 'KUPA_ALMAZ', 'ERKEK_ALMAZ', 'KIZ_ALMAZ', 'RIFKI
 const currentScreen = ref<ScreenType>('auth')
 const playerName = ref<string>('Siz')
 const avatarPicture = ref<string | null>(null)
+const authToken = ref<string | null>(null)
+const userEmail = ref<string>('')
+const userRole = ref<string>('guest')
+const announcementBanner = ref<{ sender: string; message: string; time: string } | null>(null)
+let announcementTimer: ReturnType<typeof setTimeout> | null = null
+const isAdmin = computed(() => userRole.value === 'super_admin' || userRole.value === 'admin')
+const currentUserObj = computed(() =>
+  userEmail.value && authToken.value
+    ? { email: userEmail.value, name: playerName.value, picture: avatarPicture.value || undefined, role: userRole.value }
+    : null
+)
 const gameState = ref<GameState | null>(null)
 const fourColorDeck = ref<boolean>(false)
 const soundEnabled = ref<boolean>(true)
@@ -168,10 +180,31 @@ function scrollToBottom(el: HTMLElement | null) {
 }
 
 // ---- Storage helpers ----
-function saveUserSession(name: string, provider: string, picture?: string) {
+function saveUserSession(name: string, provider: string, picture?: string, extra?: { email?: string; role?: string; token?: string | null }) {
   try {
-    localStorage.setItem('king_user', JSON.stringify({ name, provider, picture }))
+    localStorage.setItem('king_user', JSON.stringify({
+      name,
+      provider,
+      picture,
+      email: extra?.email || '',
+      role: extra?.role || 'guest',
+      token: extra?.token || null
+    }))
   } catch {}
+}
+
+function openAdminPanel() {
+  try { window.history.pushState({}, '', '/admin') } catch {}
+  currentScreen.value = 'admin'
+}
+
+function closeAdminPanel() {
+  try { window.history.pushState({}, '', '/') } catch {}
+  if (authToken.value || localStorage.getItem('king_user')) {
+    enterLobby()
+  } else {
+    currentScreen.value = 'auth'
+  }
 }
 
 function saveOnlineSession(roomId: string, seatIndex: number, nickname: string) {
@@ -251,31 +284,49 @@ function handleGoogleLogin() {
   enterLobby()
 }
 
-function handleGoogleCredential(response: any) {
+async function handleGoogleCredential(response: any) {
   if (!response?.credential) {
     showToast('Google kimlik doğrulama başarısız oldu.')
     return
   }
   try {
-    const base64Url = response.credential.split('.')[1]
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
-    const jsonPayload = decodeURIComponent(
-      atob(base64).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')
-    )
-    const profile = JSON.parse(jsonPayload)
-    playerName.value = profile.name || profile.email || 'Google Oyuncusu'
-    avatarPicture.value = profile.picture || null
-    saveUserSession(playerName.value, 'google', profile.picture)
+    const res = await fetch('/api/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential: response.credential })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.success || !data.user) {
+      showToast(data.message || 'Google doğrulaması başarısız oldu.')
+      return
+    }
+    playerName.value = data.user.name || data.user.email || 'Google Oyuncusu'
+    userEmail.value = data.user.email || ''
+    userRole.value = data.user.role || 'user'
+    authToken.value = data.token || null
+    avatarPicture.value = data.user.picture || null
+    saveUserSession(playerName.value, 'google', data.user.picture, {
+      email: userEmail.value,
+      role: userRole.value,
+      token: authToken.value
+    })
     showToast(`Hoş geldiniz, ${playerName.value}!`, true)
-    enterLobby()
+    if (currentScreen.value === 'admin' || window.location.pathname === '/admin') {
+      currentScreen.value = 'admin'
+    } else {
+      enterLobby()
+    }
   } catch {
-    showToast('Google oturum bilgisi çözümlenemedi.')
+    showToast('Google oturum doğrulaması sırasında bağlantı hatası oluştu.')
   }
 }
 
 function handleGuestLogin() {
   const name = playerName.value.trim() || 'Misafir Oyuncu'
   playerName.value = name
+  authToken.value = null
+  userEmail.value = ''
+  userRole.value = 'guest'
   saveUserSession(name, 'guest')
   showToast(`Misafir olarak giriş yapıldı: ${name}`, true)
   enterLobby()
@@ -283,9 +334,13 @@ function handleGuestLogin() {
 
 function handleLogout() {
   try { localStorage.removeItem('king_user') } catch {}
+  try { window.history.pushState({}, '', '/') } catch {}
   clearOnlineSession()
   if (onlineRoomCode.value) leaveOnlineRoom()
   avatarPicture.value = null
+  authToken.value = null
+  userEmail.value = ''
+  userRole.value = 'guest'
   showToast('Hesaptan çıkış yapıldı.')
   currentScreen.value = 'auth'
 }
@@ -786,6 +841,13 @@ function handleServerMessage(msg: any) {
       if (Array.isArray(msg.leaderboard)) leaderboard.value = msg.leaderboard
       break
 
+    case 'ANNOUNCEMENT':
+      announcementBanner.value = { sender: msg.sender || 'Yönetici', message: msg.message || '', time: msg.time || '' }
+      showToast(`📢 Duyuru: ${msg.message}`, true)
+      if (announcementTimer) clearTimeout(announcementTimer)
+      announcementTimer = setTimeout(() => { announcementBanner.value = null }, 9000)
+      break
+
     case 'LOBBY_CHAT_HISTORY':
       lobbyChatMessages.value = Array.isArray(msg.messages) ? msg.messages : []
       scrollToBottom(lobbyChatRef.value)
@@ -898,7 +960,8 @@ function handleServerMessage(msg: any) {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  const isAdminPath = window.location.pathname === '/admin'
   try {
     const rawUser = localStorage.getItem('king_user')
     if (rawUser) {
@@ -907,10 +970,48 @@ onMounted(() => {
         playerName.value = u.name
         onlineNickname.value = u.name
         avatarPicture.value = u.picture || null
+        userEmail.value = u.email || ''
+        userRole.value = u.role || 'guest'
+        authToken.value = u.token || null
+
+        if (u.token) {
+          try {
+            const meRes = await fetch('/api/auth/me', {
+              headers: { Authorization: `Bearer ${u.token}` }
+            })
+            if (meRes.ok) {
+              const meData = await meRes.json()
+              if (meData.user) {
+                playerName.value = meData.user.name || playerName.value
+                userEmail.value = meData.user.email || userEmail.value
+                userRole.value = meData.user.role || 'user'
+                avatarPicture.value = meData.user.picture || avatarPicture.value
+                saveUserSession(playerName.value, 'google', avatarPicture.value || undefined, {
+                  email: userEmail.value,
+                  role: userRole.value,
+                  token: authToken.value
+                })
+              }
+            } else if (meRes.status === 401) {
+              authToken.value = null
+              userRole.value = 'user'
+            }
+          } catch {}
+        }
+
+        if (isAdminPath) {
+          currentScreen.value = 'admin'
+          return
+        }
         enterLobby()
       }
     }
   } catch {}
+
+  if (isAdminPath) {
+    currentScreen.value = 'admin'
+    return
+  }
 
   const savedSession = loadOnlineSession()
   if (savedSession) {
@@ -930,16 +1031,31 @@ onBeforeUnmount(() => {
   if (reconnectTimer) clearTimeout(reconnectTimer)
   if (trickTimer) clearTimeout(trickTimer)
   if (toastTimer) clearTimeout(toastTimer)
+  if (announcementTimer) clearTimeout(announcementTimer)
 })
 </script>
 
 <template>
   <div class="app-root">
-    <!-- Toast -->
+    <!-- Toast & Duyuru -->
+    <div v-if="announcementBanner" class="announcement-banner">
+      📢 <strong>{{ announcementBanner.sender }}:</strong> {{ announcementBanner.message }}
+      <button class="banner-close" @click="announcementBanner = null">✕</button>
+    </div>
     <div v-if="toastMessage" id="toast-message" :class="{ success: toastSuccess }">{{ toastMessage }}</div>
 
+    <!-- 0. ADMIN DASHBOARD -->
+    <AdminDashboard
+      v-if="currentScreen === 'admin'"
+      :auth-token="authToken"
+      :current-user="currentUserObj"
+      @back="closeAdminPanel"
+      @google-login="handleGoogleLogin"
+      @logout="handleLogout"
+    />
+
     <!-- 1. GİRİŞ EKRANI -->
-    <div v-if="currentScreen === 'auth'" id="auth-screen" class="screen-container">
+    <div v-else-if="currentScreen === 'auth'" id="auth-screen" class="screen-container">
       <div class="auth-card">
         <div class="logo-badge">👑</div>
         <h1>Pronsoft King</h1>
@@ -970,7 +1086,10 @@ onBeforeUnmount(() => {
               <div class="lobby-sub">Pronsoft King Lobisi — Canlı Go Sunucusu</div>
             </div>
           </div>
-          <button class="btn-danger" @click="handleLogout">Çıkış Yap</button>
+          <div class="mode-actions">
+            <button v-if="isAdmin" class="btn-mini" @click="openAdminPanel">🛡️ Admin</button>
+            <button class="btn-danger" @click="handleLogout">Çıkış Yap</button>
+          </div>
         </div>
 
         <!-- Oyun Modları -->
