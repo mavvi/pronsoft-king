@@ -641,6 +641,21 @@ export function chooseBotCard(state: GameState, botIndex: number): Card | null {
   return [...legal].sort((a, b) => b.rank - a.rank)[0]
 }
 
+export function computeLeaguePoints(scores: number[]): number[] {
+  const awarded = [0, 0, 0, 0]
+  const posIdx: number[] = []
+  for (let i = 0; i < 4; i++) {
+    if ((scores[i] || 0) > 0) posIdx.push(i)
+  }
+  const perPlayer =
+    posIdx.length === 1 ? 6 :
+    posIdx.length === 2 ? 3 :
+    posIdx.length === 3 ? 2 :
+    posIdx.length === 4 ? 1 : 0
+  for (const idx of posIdx) awarded[idx] = perPlayer
+  return awarded
+}
+
 export function getSmartHint(state: GameState, playerIndex: number): { card: Card | null; message: string } {
   const card = chooseBotCard(state, playerIndex)
   if (!card) return { card: null, message: 'Hamle yapılamıyor.' }

@@ -591,6 +591,7 @@ func main() {
 			return
 		}
 		scores := r.GameState.Scores
+		awarded := league.ComputeLeaguePoints(scores)
 		maxScore := scores[0]
 		for i := 1; i < 4; i++ {
 			if scores[i] > maxScore {
@@ -598,9 +599,10 @@ func main() {
 			}
 		}
 		type result struct {
-			name  string
-			score int
-			won   bool
+			name         string
+			leaguePoints int
+			gameScore    int
+			won          bool
 		}
 		results := make([]result, 0, len(r.Players))
 		for _, p := range r.Players {
@@ -608,11 +610,16 @@ func main() {
 				continue
 			}
 			sc := scores[p.SeatIndex]
-			results = append(results, result{name: p.Name, score: sc, won: sc == maxScore})
+			results = append(results, result{
+				name:         p.Name,
+				leaguePoints: awarded[p.SeatIndex],
+				gameScore:    sc,
+				won:          sc == maxScore && sc > 0,
+			})
 		}
 		r.Mu.Unlock()
 		for _, res := range results {
-			leagueMgr.RecordGame(res.name, res.score, res.won)
+			leagueMgr.RecordGame(res.name, res.leaguePoints, res.gameScore, res.won)
 		}
 		broadcastLeagueUpdate()
 	})
@@ -646,8 +653,8 @@ func main() {
 		}
 		var req struct {
 			PlayerName string `json:"playerName"`
-			Score      int    `json:"score"`
-			Won        bool   `json:"won"`
+			Scores     [4]int `json:"scores"`
+			PlayerSeat int    `json:"playerSeat"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid JSON", http.StatusBadRequest)
@@ -657,13 +664,27 @@ func main() {
 			http.Error(w, "playerName required", http.StatusBadRequest)
 			return
 		}
-		leagueMgr.RecordGame(req.PlayerName, req.Score, req.Won)
+		seat := req.PlayerSeat
+		if seat < 0 || seat >= 4 {
+			seat = 0
+		}
+		awarded := league.ComputeLeaguePoints(req.Scores)
+		maxScore := req.Scores[0]
+		for i := 1; i < 4; i++ {
+			if req.Scores[i] > maxScore {
+				maxScore = req.Scores[i]
+			}
+		}
+		gameScore := req.Scores[seat]
+		won := gameScore == maxScore && gameScore > 0
+		leagueMgr.RecordGame(req.PlayerName, awarded[seat], gameScore, won)
 		broadcastLeagueUpdate()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"success":     true,
-			"leaderboard": leagueMgr.GetLeaderboard(),
+			"success":             true,
+			"awardedLeaguePoints": awarded[seat],
+			"leaderboard":         leagueMgr.GetLeaderboard(),
 		})
 	})
 
