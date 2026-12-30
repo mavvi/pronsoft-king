@@ -2,14 +2,86 @@
 <html lang="tr">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pronsoft King — Klasik Türk King Oyunu</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👑</text></svg>">
     <link rel="stylesheet" href="styles.css">
+    <script>window.GOOGLE_CLIENT_ID = '638671520740-3osgbhbengj1g7a2v0tf435ear72j0m2.apps.googleusercontent.com';</script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
-    <div id="king-table">
-        <header>
+    <!-- 1. GİRİŞ EKRANI (#auth-screen) -->
+    <div id="auth-screen" class="screen-container">
+        <div class="auth-card">
+            <div class="logo-badge">👑</div>
             <h1>Pronsoft King</h1>
+            <p class="subtitle">Klasik Türk King Deneyimi — Modern Lobi & Yapay Zeka</p>
+            
+            <div class="auth-form">
+                <div class="input-group">
+                    <label for="player-nickname-input">Oyuncu Adınız</label>
+                    <input type="text" id="player-nickname-input" value="Siz" maxlength="20" placeholder="Adınızı girin...">
+                </div>
+
+                <button id="google-login-btn" class="btn-auth google-btn" onclick="handleGoogleLogin()">
+                    <svg width="18" height="18" viewBox="0 0 18 18"><path fill="#4285F4" d="M17.64 9.2c0-.63-.06-1.25-.16-1.84H9v3.49h4.84c-.21 1.12-.86 2.08-1.82 2.72v2.26h2.94c1.72-1.58 2.72-3.9 2.72-6.63z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.94-2.26c-.81.54-1.84.86-3.02.86-2.34 0-4.32-1.58-5.03-3.71H.95v2.33C2.43 15.98 5.48 18 9 18z"/><path fill="#FBBC05" d="M3.97 10.75c-.19-.54-.3-1.12-.3-1.75s.11-1.21.3-1.75V4.92H.95C.35 6.12 0 7.5 0 9s.35 2.88.95 4.08l3.02-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.89 11.43 0 9 0 5.48 0 2.43 2.02.95 4.92l3.02 2.33c.71-2.13 2.69-3.67 5.03-3.67z"/></svg>
+                    Google ile Giriş Yap (Hazırlık)
+                </button>
+
+                <button id="guest-login-btn" class="btn-auth guest-btn" onclick="handleGuestLogin()">
+                    Misafir Olarak Oyna
+                </button>
+            </div>
+            <div class="auth-footer">Pronsoft Studio © 2025 — %100 Türkçe & Bağımsız Oyun Motoru</div>
+        </div>
+    </div>
+
+    <!-- 2. LOBİ EKRANI (#lobby-screen) -->
+    <div id="lobby-screen" class="screen-container" style="display: none;">
+        <div class="lobby-card">
+            <div class="lobby-header">
+                <div class="profile-badge">
+                    <span id="lobby-avatar">👑</span>
+                    <div>
+                        <div id="lobby-player-name" style="font-weight: bold; color: gold; font-size: 1.1rem;">Oyuncu</div>
+                        <div style="font-size: 0.8rem; color: #aaa;">Seviye: Kıdemli Kral</div>
+                    </div>
+                </div>
+                <button onclick="handleLogout()" style="background: #b71c1c; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 0.85rem;">Çıkış Yap</button>
+            </div>
+
+            <h2>Oyun Modu Seçin</h2>
+
+            <div class="lobby-modes-grid">
+                <!-- Tekli Oyna Kartı -->
+                <div class="mode-card">
+                    <h3>🤖 Tekli Oyna (Yapay Zekaya Karşı)</h3>
+                    <p>Bot Batı, Bot Kuzey ve Bot Doğu'ya karşı usta yapay zeka ile hemen tek başınıza oynayın.</p>
+                    <div style="display: flex; gap: 10px; margin-top: 15px;">
+                        <button onclick="startSingleGameMode(20)" class="btn-mode primary">Tam Oyun (20 El)</button>
+                        <button onclick="startSingleGameMode(8)" class="btn-mode secondary">Hızlı Oyun (8 El)</button>
+                    </div>
+                </div>
+
+                <!-- Online Çok Oyunculu Kartı -->
+                <div class="mode-card">
+                    <h3>🌐 Online Çok Oyunculu (Lobi)</h3>
+                    <p>Arkadaşlarınızla özel bir odada eş zamanlı oynamak için oda kurun veya kod ile katılın.</p>
+                    <div style="display: flex; gap: 10px; margin-top: 15px; flex-wrap: wrap;">
+                        <button onclick="openModal('online-modal')" class="btn-mode primary" style="width: 100%;">Oda Kur / Katıl</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. OYUN MASASI (#king-table) -->
+    <div id="king-table" class="screen-container" style="display: none;">
+        <header>
+            <div style="display: flex; align-items: center; gap: 12px;">
+                <button id="btn-back-to-lobby" onclick="returnToLobby()" title="Lobiye Dön" style="background: rgba(255,215,0,0.2); border: 1px solid gold; color: gold; padding: 6px 10px; border-radius: 5px; cursor: pointer; font-weight: bold;">🏠 Lobi</button>
+                <h1>Pronsoft King</h1>
+            </div>
             <div id="status-bar">
                 <span id="status-deal">El: 1/20</span>
                 <span id="status-contract">Kontrat: Seçiliyor</span>
@@ -18,20 +90,26 @@
             </div>
             <nav>
                 <button onclick="getHint()">İpucu</button>
-                <button onclick="openModal('scorecard-modal')">Puan Tablosu</button>
-                <button onclick="openModal('rules-modal')">Nasıl Oynanır</button>
+                <button id="online-play-btn" onclick="openModal('online-modal')">Online</button>
+                <button onclick="openModal('scorecard-modal')">Puan</button>
+                <button id="btn-last-trick" onclick="openLastTrickModal()">Son Löve</button>
+                <button id="btn-quotas" onclick="openModal('quotas-modal')">Haklar</button>
+                <button onclick="openModal('rules-modal')">Kurallar</button>
                 <button onclick="openModal('new-game-modal')">Yeni Oyun</button>
-                <button id="color-deck-toggle" onclick="toggleColorDeck()">4-Renk Deste</button>
-                <button id="sound-toggle" onclick="toggleSound()">Ses: Açık</button>
-                <button id="speed-toggle" onclick="toggleSpeed()">Hız: Normal</button>
+                <button id="color-deck-toggle" onclick="toggleColorDeck()">4-Renk</button>
+                <button id="sound-toggle" onclick="toggleSound()">Ses</button>
+                <button id="speed-toggle" onclick="toggleSpeed()">Hız</button>
             </nav>
         </header>
+
+        <div id="penalty-tracker" class="penalty-tracker" style="display:none;"></div>
 
         <div id="game-area">
             <div id="bot-north" class="player-area bot-panel">
                 <div class="bot-name">Bot Kuzey</div>
                 <div class="bot-info">Löve: <span id="north-tricks">0</span> | Puan: <span id="score-north">0</span></div>
                 <div class="bot-card-count" id="north-count">13 Kart</div>
+                <div class="taken-cards" id="north-taken-cards"></div>
             </div>
 
             <div id="table-center">
@@ -45,20 +123,23 @@
                 <div class="bot-name">Bot Batı</div>
                 <div class="bot-info">Löve: <span id="west-tricks">0</span> | Puan: <span id="score-west">0</span></div>
                 <div class="bot-card-count" id="west-count">13 Kart</div>
+                <div class="taken-cards" id="west-taken-cards"></div>
             </div>
 
             <div id="bot-east" class="player-area bot-panel">
                 <div class="bot-name">Bot Doğu</div>
                 <div class="bot-info">Löve: <span id="east-tricks">0</span> | Puan: <span id="score-east">0</span></div>
                 <div class="bot-card-count" id="east-count">13 Kart</div>
+                <div class="taken-cards" id="east-taken-cards"></div>
             </div>
         </div>
 
         <div id="player-section" class="player-area">
             <div class="player-header">
-                <span>Siz (Oyuncu)</span>
+                <span id="player-display-name">Siz (Oyuncu)</span>
                 <span>Löve: <span id="you-tricks">0</span> | Puan: <span id="score-you">0</span></span>
             </div>
+            <div class="taken-cards" id="you-taken-cards"></div>
             <div id="player-hand">
                 <!-- Oyuncu kartları -->
             </div>
@@ -102,7 +183,7 @@
         <div class="modal-content">
             <h2>Yeni Oyun Modu Seçin</h2>
             <p>Oynamak istediğiniz oyun formatını seçin:</p>
-            <div style="margin-top: 20px;">
+            <div style="margin-top: 20px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
                 <button onclick="startNewGame(20)">Tam Oyun (20 El — 12 Ceza, 8 Koz)</button>
                 <button onclick="startNewGame(8)">Hızlı Oyun (8 El — 4 Ceza, 4 Koz)</button>
                 <button onclick="closeModal('new-game-modal')" style="background: #444; color: white;">İptal</button>
@@ -155,11 +236,55 @@
             <h3>2. Kurallar ve Hamle Geçerliliği</h3>
             <ul>
                 <li><strong>Renk Takibi:</strong> Oyuncu, yerde açılan rengin kartı elinde varsa o renkten bir kart atmak zorundadır.</li>
-                <li><strong>Koz Oyunları:</strong> Koz kırılmadan koz ile başlanamaz. Yerdeki rengin en büyüğünü geçmek (üste çıkmak) veya elde renk yoksa koz çakmak zorunludur.</li>
+                <li><strong>Rıfkı Yeniden Dağıtım:</strong> Rıfkı seçildiğinde oyunculardan herhangi birinde yalnızca tek kupa olup o da As (♥A) veya Papaz (♥K) ise uyarı verilir ve kağıtlar yeniden dağıtılır.</li>
+                <li><strong>Koz Çıkma Kuralı:</strong> Koz çıkmadan (çakılmadan) koz ile oyuna başlanamaz (elde yalnızca koz kaldıysa başlanabilir). İlk koz çıktıktan sonra koz ile oyuna başlanabilir.</li>
+                <li><strong>Koz Oyununda Yükseltme ve Çakma:</strong> Yerdeki açılan renkten kart varsa yükseltmek gerekir; ancak yerdeki kağıda koz çakıldıysa açılan rengi yükseltme zorunluluğu yoktur. Elde açılan renk yoksa koz çakmak zorunludur; yerde koz varsa üste çıkmak, eldeki kozlar yerdeki kozu geçemiyorsa bile yine koz atmak zorunludur.</li>
+                <li><strong>Kupa Çıkma ve Takip:</strong> Kupa Almaz ve Rıfkı oyunlarında kupa çıkmadan kupa ile başlanamaz; kupa çıktıktan sonra kupa ile devam edilebilir. Kupa Almaz oyununda hangi oyuncunun hangi kupa kartlarını aldığı oyun devam ederken canlı olarak görüntülenir.</li>
             </ul>
             <div style="text-align: center; margin-top: 20px;">
                 <button onclick="closeModal('rules-modal')">Anladım</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Rıfkı Yeniden Dağıtım Uyarı Modalı -->
+    <div id="rifki-redeal-modal" class="modal" style="display:none;">
+        <div class="modal-content" style="border-color: #ff6b6b;">
+            <h2 style="color: #ff6b6b;">⚠️ Rıfkı İptal — Yeniden Dağıtım</h2>
+            <p id="rifki-redeal-message" style="margin: 16px 0; line-height: 1.5; font-size: 1rem;"></p>
+            <button id="rifki-redeal-confirm-btn" onclick="acknowledgeRifkiRedeal()">Tamam, Devam Et</button>
+        </div>
+    </div>
+
+    <!-- Son Löve Modalı -->
+    <div id="last-trick-modal" class="modal" style="display:none;">
+        <div class="modal-content" style="max-width: 480px;">
+            <h2 id="last-trick-title">Son Löve</h2>
+            <div id="last-trick-winner" style="margin-bottom: 10px; font-weight: bold; color: gold;"></div>
+            <div id="last-trick-board" class="last-trick-board"></div>
+            <button onclick="closeModal('last-trick-modal')" style="margin-top: 15px;">Kapat</button>
+        </div>
+    </div>
+
+    <!-- Kontrat Hak Tablosu Modalı -->
+    <div id="quotas-modal" class="modal" style="display:none;">
+        <div class="modal-content" style="max-width: 700px;">
+            <h2>Kontrat Hak Tablosu</h2>
+            <div id="global-quotas-bar" class="global-quotas-bar"></div>
+            <div style="overflow-x: auto; margin: 14px 0;">
+                <table id="quotas-table" style="width:100%; color:white; border-collapse: collapse; text-align: center; font-size: 0.88rem;">
+                    <thead>
+                        <tr style="border-bottom: 2px solid gold;">
+                            <th style="padding:8px;">Oyuncu</th>
+                            <th style="padding:8px;">Kalan Ceza</th>
+                            <th style="padding:8px;">Kalan Koz</th>
+                            <th style="padding:8px;">Seçilen Kontratlar</th>
+                        </tr>
+                    </thead>
+                    <tbody id="quotas-table-body"></tbody>
+                </table>
+            </div>
+            <button onclick="closeModal('quotas-modal')">Kapat</button>
         </div>
     </div>
 
@@ -172,24 +297,77 @@
         </div>
     </div>
 
+    <!-- Online Lobi Modalı -->
+    <div id="online-modal" class="modal" style="display:none;">
+        <div class="modal-content" style="max-width: 650px;">
+            <h2>Online King Odası</h2>
+            <div id="online-view-main" style="display: block;">
+                <p>Arkadaşlarınızla canlı oynamak için oda kurun veya mevcut bir oda koduna katılın.</p>
+                <div style="margin: 20px 0;">
+                    <label style="display:block; margin-bottom:5px; font-weight:bold; color:gold;">Oyuncu Adınız:</label>
+                    <input type="text" id="online-nickname" value="Oyuncu" style="padding: 8px 12px; width: 80%; border-radius: 6px; border: 1px solid gold; background: #001a0d; color: white; font-size: 1rem; margin-bottom: 15px;">
+                </div>
+                <div style="display: flex; gap: 15px; justify-content: center; margin-top: 20px; flex-wrap: wrap;">
+                    <button onclick="createOnlineRoom()" style="background: linear-gradient(to bottom, #d4af37, #aa820a); color: #00220a; border: 1px solid #ffd700; padding: 12px 24px; cursor: pointer; border-radius: 8px; font-weight: bold; font-size: 1rem;">Oda Kur</button>
+                    <div style="display:flex; gap:8px; align-items: center;">
+                        <input type="text" id="room-code-input" placeholder="Oda Kodu" style="padding: 10px; width: 110px; border-radius: 6px; border: 1px solid gold; background: #001a0d; color: white; font-weight: bold; text-align: center;">
+                        <button onclick="joinOnlineRoom()" style="background: #006633; color: white; border: 1px solid gold; padding: 12px 18px; cursor: pointer; border-radius: 8px; font-weight: bold;">Katıl</button>
+                    </div>
+                </div>
+                <div style="margin-top: 25px;">
+                    <button onclick="closeModal('online-modal')" style="background: #444; color: white; padding: 8px 16px; border-radius: 6px; border: none; cursor: pointer;">Kapat</button>
+                </div>
+            </div>
+
+            <div id="online-view-lobby" style="display: none;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <span>Oda Kodu:</span>
+                        <span id="lobby-room-code-badge" style="background: gold; color: #00220a; padding: 4px 10px; border-radius: 4px; font-weight: bold; font-size: 1.1rem;">-</span>
+                        <button onclick="copyRoomCode()" style="background: rgba(255,215,0,0.2); border: 1px solid gold; color: gold; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 0.8rem;">Kopyala</button>
+                    </div>
+                    <div id="lobby-status-text" style="color: #51cf66; font-weight: bold;">Bağlandı</div>
+                </div>
+
+                <div style="margin-bottom: 10px; font-size: 0.9rem; color: #ccc;">Canlı Koltuk Listesi (4 Oyuncu / Bot):</div>
+                <div id="lobby-seats-list" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 15px;">
+                    <!-- Koltuklar dinamik doldurulacak -->
+                </div>
+
+                <!-- Canlı Oda Sohbeti -->
+                <div style="margin-bottom: 15px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,215,0,0.3); border-radius: 8px; padding: 10px;">
+                    <div style="font-size: 0.85rem; color: gold; margin-bottom: 6px; font-weight: bold;">Canlı Oda Sohbeti</div>
+                    <div id="room-chat-messages" style="height: 100px; overflow-y: auto; background: rgba(0,20,10,0.6); border: 1px solid rgba(255,215,0,0.1); border-radius: 6px; padding: 6px; margin-bottom: 8px; font-size: 0.85rem; text-align: left;">
+                        <div style="color: #888; font-style: italic;">Sohbet odasına hoş geldiniz...</div>
+                    </div>
+                    <div style="display: flex; gap: 6px;">
+                        <input type="text" id="room-chat-input" placeholder="Mesajınızı yazın..." onkeydown="if(event.key==='Enter') sendRoomChatMessage()" style="flex: 1; padding: 6px 10px; border-radius: 6px; border: 1px solid gold; background: #001a0d; color: white; font-size: 0.85rem;">
+                        <button onclick="sendRoomChatMessage()" style="background: #006633; color: white; border: 1px solid gold; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 0.85rem;">Gönder</button>
+                    </div>
+                </div>
+
+                <div id="host-controls" style="display: none; margin-bottom: 15px;">
+                    <button onclick="startOnlineGameAsHost()" style="background: linear-gradient(to bottom, #d4af37, #aa820a); color: #00220a; border: 1px solid #ffd700; padding: 12px 24px; cursor: pointer; border-radius: 8px; font-weight: bold; font-size: 1rem; width: 100%;">Oyunu Başlat (Boş Koltuklar Bot)</button>
+                </div>
+                <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                    <button onclick="leaveOnlineRoom()" style="background: #b71c1c; color: white; padding: 8px 16px; border-radius: 6px; border: none; cursor: pointer;">Odadan Ayrıl</button>
+                    <button onclick="closeModal('online-modal')" style="background: #444; color: white; padding: 8px 16px; border-radius: 6px; border: none; cursor: pointer;">Kapat</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
         window.openModal = function(id) {
-    if (id === 'scorecard-modal') {
-        updateScoreTableModal();
-    }
-    const modalEl = document.getElementById(id);
-    if (modalEl) modalEl.style.display = 'flex';
-};
-        function closeModal(id) { document.getElementById(id).style.display = 'none'; }
-        
-        window.onclick = function(event) {
-            if (event.target.classList.contains('modal')) {
-                // Modal dışına tıklayınca kazara kapatmayı önlemek için zorunlu durumlarda tutabiliriz
+            if (id === 'scorecard-modal') {
+                updateScoreTableModal();
             }
-        }
+            const modalEl = document.getElementById(id);
+            if (modalEl) modalEl.style.display = 'flex';
+        };
+        function closeModal(id) { document.getElementById(id).style.display = 'none'; }
     </script>
     <script src="king-engine.js"></script>
     <script src="app.js"></script>
 </body>
 </html>
-

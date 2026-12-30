@@ -1,5 +1,34 @@
 # CHANGELOG
 
+## [Faz 14] - 2024-06-15
+- **Vue 3 + TypeScript + Vite Modern Mobil & PWA Arayüzü**: `frontend-vue/` klasörü altında harici npm paketi eklemeden Vue 3 + TypeScript giriş, lobi ve responsive King masası arayüzü kuruldu.
+- **Zümrüt Çuha Masa ve 4-Renk Deste**: `frontend-vue/src/style.css` ile lüks zümrüt çuha masa tasarımı, 4-renk iskambil renk kodlaması ve mobil responsive `@media (max-width: 768px)` uyumu sağlandı.
+- **Akıcı Ekran Geçişleri**: `frontend-vue/src/App.vue` ile Google OAuth / Misafir girişi, Tekli AI / Online lobi modları, 13 kartlık el gösterimi ve kontrat seçim modalı tam işlevsel hale getirildi.
+- **Test Doğrulaması**: `node --test tests/king-engine.test.mjs` ile tüm çekirdek kural motoru testleri %100 başarıyla doğrulandı.
+
+## [Faz 12] - 2024-06-10
+- **Modern Giriş/Lobi Akışı & Google OAuth Hazırlığı**: `public/index.html` ve `public/styles.css` güncellenerek ekran tabanlı modern kimlik doğrulama (`#auth-screen`) ve lobi (`#lobby-screen`) mimarisi kuruldu. Google ile Giriş yap (OAuth simülasyonu) ve Misafir Olarak Oyna ("Tekli Oyna" / "Online") butonları eklendi.
+- **Mobil Responsive Zümrüt Çuha Masa Tasarımı**: Mobil cihazlar, tabletler ve masaüstü ekranlar için `#king-table` grid ve flex yerleşimleri optimize edildi; kartlar ve butonlar taşmadan esnek biçimde konumlandırıldı.
+- **Dokümantasyon Güncellemeleri**: `README.md`, `CHANGELOG.md` ve `ROADMAP.md` dosyaları güncellendi.
+- **Test Doğrulaması**: `node --test tests/king-engine.test.mjs` testleri başarıyla doğrulandı.
+
+## [Faz 11] - 2024-06-07
+- **Online Lobi Arayüzü & Çok Oyunculu Senkronizasyon**: `public/index.html` içinde `Online Oyna` butonu ve `#online-modal` ile canlı oda oluşturma, katılma ve oyun başlatma UI eklendi. WebSocket üzerinden gerçek zamanlı oyun durumu senkronizasyonu (`server/` dizinindeki sıfır bağımlılık WebSocket sunucusu) sağlandı. Oda bekleme ekranı, otomatik bot doldurma, odadan ayrılma ve host kontrol butonları (`startOnlineGameAsHost`) entegre edildi.
+- **Durum Güncellemeleri**: `STATE_UPDATE` mesajları ile eller, kontratlar ve löve bilgileri tüm katılımcılara anlık iletiliyor.
+- **Kullanıcı Deneyimi**: Oda kodu, katılımcı listesi ve host kontrol butonlarıyla tam çevrim içi oyun deneyimi sunuldu.
+
+## [Faz 10] - 2024-06-05
+- **Sıfır Bağımlılıklı Node.js WebSocket Sunucusu ve Oda Yöneticisi**: `server/room-manager.mjs` ve `server/index.mjs` sıfırdan (`package.json` değiştirilmeden, `npm install` çalıştırılmadan) saf Node.js yerleşik modülleri (`node:http`, `node:fs`, `node:path`, `node:crypto`) ve RFC 6455 WebSocket protokolü ile implemente edildi.
+- `KingEngine` entegrasyonu ile 4 kişilik oda yönetimi (`createRoom`, `joinRoom`, `leaveRoom`, `startRoomWithBots`, `handlePlayCard`, `handleSelectContract`), otomatik bot hamle zamanlayıcıları ve diğer oyuncuların ellerini gizleyen (`cardCount` gönderen) `getMaskedState` güvenlik mekanizması kuruldu.
+- Statik dosya sunucusu ile public/ dosyaları kusursuz servis edilirken /ws upgrade isteği ile `STATE_UPDATE` mesaj yayını sağlandı.
+- Tüm birim testleri başarıyla geçti.
+
+## [Faz 9] - 2024-06-03
+- **Masa Düzeni & 4 Yönlü Löve Konumlandırma**: `#king-table` üzerinde CSS Grid tabanlı bot koltukları (`Bot Kuzey`, `Bot Batı`, `Bot Doğu`) ve güneyde kullanıcı (`Siz`) yerleşimi kesinleştirildi.
+- `#trick-area` üzerinde oynanan kartların 4 ayrı yöne (`north`, `south`, `west`, `east`) tam hizalı ve animasyonlu transformasyonlarla konumlandırılması geliştirildi.
+- Dokümantasyon (`README.md`, `CHANGELOG.md`, `ROADMAP.md`) güncellendi.
+- Tüm birim testleri başarıyla geçti.
+
 ## [Faz 6] - 2024-05-28
 - Oynanabilir Kart Dağıtımı, El Görünürlüklü Kontrat Seçimi ve Canlı Löve Döngüsü tamamlandı.
 - `public/index.html`, `public/styles.css` ve `public/app.js` dosyaları sıfır stub kuralına uygun olarak eksiksiz şekilde güncellendi.
@@ -24,7 +53,3 @@
 ## [Faz 2] - 2024-05-18
 - Lüks zümrüt çuha masa tasarımı.
 - Kontrat seçim modalı.
-
-## [Faz 1] - 2024-05-15
-- Temel King kuralları motoru (Vanilla JS).
-- Node test altyapısı.

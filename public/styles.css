@@ -1,13 +1,263 @@
-/* Lüks Zümrüt Çuha Masa Tasarımı */
+/* Lüks Zümrüt Çuha Masa ve Modern Lobi / Giriş Ekranı Tasarımı */
 body {
     margin: 0;
     padding: 0;
-    background: #00331a;
+    background: #002211;
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     color: #fff;
     user-select: none;
+    overflow-x: hidden;
 }
 
+/* Ekran Yönetimi */
+.screen-container {
+    width: 100%;
+    min-height: 100vh;
+    box-sizing: border-box;
+}
+
+/* 1. GİRİŞ EKRANI (#auth-screen) */
+#auth-screen {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: radial-gradient(circle, #004d26 0%, #001a0d 100%);
+    padding: 20px;
+}
+
+.auth-card {
+    background: rgba(0, 30, 15, 0.9);
+    border: 2px solid gold;
+    border-radius: 16px;
+    padding: 40px;
+    width: 100%;
+    max-width: 440px;
+    text-align: center;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.7);
+    box-sizing: border-box;
+}
+
+.logo-badge {
+    font-size: 3.5rem;
+    margin-bottom: 10px;
+    text-shadow: 0 0 15px rgba(255,215,0,0.6);
+}
+
+.auth-card h1 {
+    margin: 0 0 8px 0;
+    color: gold;
+    font-size: 2rem;
+    letter-spacing: 1px;
+}
+
+.auth-card .subtitle {
+    color: #b0c4de;
+    font-size: 0.9rem;
+    margin-bottom: 30px;
+}
+
+.auth-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    text-align: left;
+}
+
+.input-group label {
+    display: block;
+    font-size: 0.85rem;
+    color: #ffd700;
+    margin-bottom: 6px;
+    font-weight: 600;
+}
+
+.input-group input {
+    width: 100%;
+    padding: 12px 14px;
+    background: #001a0d;
+    border: 1px solid rgba(255,215,0,0.5);
+    border-radius: 8px;
+    color: #fff;
+    font-size: 1rem;
+    box-sizing: border-box;
+    outline: none;
+    transition: border-color 0.2s;
+}
+
+.input-group input:focus {
+    border-color: gold;
+    box-shadow: 0 0 8px rgba(255,215,0,0.3);
+}
+
+.btn-auth {
+    width: 100%;
+    padding: 12px;
+    border-radius: 8px;
+    font-weight: bold;
+    font-size: 1rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    transition: all 0.2s;
+    border: 1px solid transparent;
+}
+
+.google-btn {
+    background: #fff;
+    color: #444;
+    border-color: #ddd;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+}
+
+.google-btn:hover {
+    background: #f1f1f1;
+    transform: translateY(-1px);
+}
+
+.guest-btn {
+    background: linear-gradient(to bottom, #d4af37, #aa820a);
+    color: #00220a;
+    border-color: gold;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+}
+
+.guest-btn:hover {
+    background: #fff;
+    color: #00331a;
+    transform: translateY(-1px);
+}
+
+.auth-footer {
+    margin-top: 30px;
+    font-size: 0.75rem;
+    color: #888;
+}
+
+/* 2. LOBİ EKRANI (#lobby-screen) */
+#lobby-screen {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: radial-gradient(circle, #004d26 0%, #001a0d 100%);
+    padding: 20px;
+}
+
+.lobby-card {
+    background: rgba(0, 30, 15, 0.92);
+    border: 2px solid gold;
+    border-radius: 16px;
+    padding: 30px;
+    width: 100%;
+    max-width: 750px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.7);
+    box-sizing: border-box;
+}
+
+.lobby-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(0, 20, 10, 0.6);
+    padding: 12px 18px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,215,0,0.3);
+    margin-bottom: 25px;
+}
+
+.profile-badge {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+#lobby-avatar {
+    font-size: 2.2rem;
+    background: rgba(255,215,0,0.15);
+    padding: 8px;
+    border-radius: 50%;
+    border: 1px solid gold;
+}
+
+.lobby-card h2 {
+    color: gold;
+    margin-top: 0;
+    margin-bottom: 20px;
+    text-align: center;
+    font-size: 1.6rem;
+}
+
+.lobby-modes-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+
+.mode-card {
+    background: rgba(0, 20, 10, 0.7);
+    border: 1px solid rgba(255,215,0,0.4);
+    border-radius: 12px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform 0.2s, border-color 0.2s;
+}
+
+.mode-card:hover {
+    border-color: gold;
+    transform: translateY(-2px);
+}
+
+.mode-card h3 {
+    color: gold;
+    margin-top: 0;
+    font-size: 1.15rem;
+}
+
+.mode-card p {
+    font-size: 0.88rem;
+    color: #ccc;
+    line-height: 1.4;
+    margin-bottom: 15px;
+}
+
+.btn-mode {
+    padding: 10px 16px;
+    border-radius: 6px;
+    font-weight: bold;
+    cursor: pointer;
+    font-size: 0.9rem;
+    border: 1px solid transparent;
+    transition: all 0.2s;
+    flex: 1;
+    text-align: center;
+}
+
+.btn-mode.primary {
+    background: linear-gradient(to bottom, #d4af37, #aa820a);
+    color: #00220a;
+    border-color: gold;
+}
+
+.btn-mode.primary:hover {
+    background: #fff;
+    color: #00331a;
+}
+
+.btn-mode.secondary {
+    background: rgba(0, 80, 40, 0.8);
+    color: white;
+    border-color: rgba(255,215,0,0.5);
+}
+
+.btn-mode.secondary:hover {
+    background: #006633;
+    border-color: gold;
+}
+
+/* 3. OYUN MASASI (#king-table) */
 #king-table {
     display: flex;
     flex-direction: column;
@@ -58,6 +308,7 @@ header h1 {
 nav {
     display: flex;
     gap: 8px;
+    flex-wrap: wrap;
 }
 
 nav button {
@@ -82,186 +333,422 @@ nav button:hover {
 /* Oyun Ortamı & Masa Düzeni */
 #game-area {
     display: grid;
-    grid-template-areas:
-        "west north east"
-        "west center east";
-    grid-template-columns: 220px 1fr 220px;
-    grid-template-rows: auto 320px;
+    grid-template-columns: 180px 1fr 180px;
+    grid-template-rows: auto 1fr;
+    place-items: center;
     gap: 15px;
-    align-items: center;
-    justify-items: center;
     margin: 10px 0;
 }
 
-.bot-panel {
-    background: rgba(0, 40, 20, 0.8);
-    border: 1px solid rgba(255,215,0,0.5);
-    border-radius: 10px;
-    padding: 12px;
-    width: 190px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-    box-sizing: border-box;
-    text-align: center;
-    transition: all 0.3s ease;
+#bot-north {
+    grid-column: 2;
+    grid-row: 1;
 }
 
-.bot-panel.active-turn {
-    border: 2px solid gold;
-    box-shadow: 0 0 15px gold;
-    background: rgba(0, 70, 30, 0.9);
+#bot-west {
+    grid-column: 1;
+    grid-row: 2;
+}
+
+#bot-east {
+    grid-column: 3;
+    grid-row: 2;
+}
+
+#table-center {
+    grid-column: 2;
+    grid-row: 2;
+    width: 100%;
+    height: 220px;
+    background: rgba(0, 40, 20, 0.4);
+    border: 2px dashed rgba(255,215,0,0.3);
+    border-radius: 12px;
+    position: relative;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+/* Bot Panelleri */
+.player-area {
+    background: rgba(0, 25, 12, 0.85);
+    border: 1px solid rgba(255,215,0,0.4);
+    border-radius: 10px;
+    padding: 10px 15px;
+    text-align: center;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+    box-sizing: border-box;
+}
+
+.bot-panel {
+    width: 160px;
 }
 
 .bot-name {
     font-weight: bold;
     color: gold;
-    margin-bottom: 6px;
-    font-size: 1rem;
+    margin-bottom: 4px;
+    font-size: 0.95rem;
 }
 
 .bot-info {
-    display: flex;
-    justify-content: space-around;
-    font-size: 0.85rem;
+    font-size: 0.8rem;
     color: #ddd;
 }
 
-.bot-info span {
+.bot-card-count {
+    margin-top: 4px;
+    font-size: 0.75rem;
     background: rgba(0,0,0,0.3);
     padding: 2px 6px;
-    border-radius: 3px;
+    border-radius: 4px;
     display: inline-block;
 }
 
-#table-center {
-    grid-area: center;
-    width: 100%;
-    height: 100%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    position: relative;
-    background: radial-gradient(circle, #004d26 0%, #00331a 100%);
-    border-radius: 15px;
-    border: 2px dashed rgba(255,215,0,0.3);
-}
-
-#trick-area {
-    position: relative;
-    width: 220px;
-    height: 220px;
-}
-
-/* Yerdeki Kart Pozisyonları & Renkler */
-.table-card {
-    position: absolute;
-    width: 65px;
-    height: 95px;
-    background: white;
-    color: black;
-    border-radius: 6px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    padding: 4px;
-    box-sizing: border-box;
-    font-weight: bold;
-    font-size: 0.85rem;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.5);
-    border: 1px solid #ccc;
-    animation: fadeInCard 0.3s ease-out;
-}
-
-.table-card.red, .trick-card.red, .card.red { color: #d32f2f !important; }
-.table-card.black, .trick-card.black, .card.black { color: #1a1a1a !important; }
-
-#king-table.four-color-deck [data-card^="D-"] { color: #1565c0 !important; }
-#king-table.four-color-deck [data-card^="C-"] { color: #2e7d32 !important; }
-
-@keyframes fadeInCard {
-    from { opacity: 0; transform: scale(0.7); }
-    to { opacity: 1; transform: scale(1); }
-}
-
-.table-card.north { top: 5px; left: calc(50% - 32px); }
-.table-card.south { bottom: 5px; left: calc(50% - 32px); }
-.table-card.west { top: calc(50% - 47px); left: 15px; }
-.table-card.east { top: calc(50% - 47px); right: 15px; }
-
-/* Oyuncu Eli (Altta) */
+/* Oyuncu Alanı ve Eli */
 #player-section {
-    background: rgba(0, 35, 18, 0.85);
+    background: rgba(0, 25, 12, 0.9);
     border: 1px solid gold;
     border-radius: 12px;
     padding: 12px 20px;
-    box-shadow: 0 -4px 15px rgba(0,0,0,0.4);
+    box-sizing: border-box;
 }
 
 .player-header {
     display: flex;
     justify-content: space-between;
+    align-items: center;
     font-weight: bold;
     color: gold;
-    margin-bottom: 8px;
+    margin-bottom: 10px;
     font-size: 0.95rem;
 }
 
 #player-hand {
     display: flex;
-    flex-wrap: wrap;
     justify-content: center;
-    gap: 8px;
-    min-height: 110px;
     align-items: center;
+    gap: -25px; /* Kartların bir kısmı üst üste binecek */
+    min-height: 130px;
+    overflow-x: auto;
+    padding: 5px 0;
 }
 
-/* Kart Tasarımı */
+/* İskambil Kartları */
 .card {
-    width: 70px;
-    height: 100px;
+    width: 75px;
+    height: 110px;
     background: #fff;
-    color: #111;
+    color: #222;
     border-radius: 6px;
-    box-shadow: 0 3px 8px rgba(0,0,0,0.4);
+    border: 1px solid #bbb;
+    box-shadow: 0 3px 8px rgba(0,0,0,0.3);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 5px;
+    padding: 6px;
     box-sizing: border-box;
     font-weight: bold;
     cursor: pointer;
-    transition: transform 0.2s, box-shadow 0.2s;
+    transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
     position: relative;
-    border: 1px solid #bbb;
+    flex-shrink: 0;
+    margin-right: -25px; /* Stack overlap effect */
 }
 
-.card.legal:hover {
-    transform: translateY(-8px);
-    box-shadow: 0 6px 15px rgba(255,215,0,0.6);
-    border-color: gold;
+.card:last-child {
+    margin-right: 0;
+}
+
+.card:hover {
+    transform: translateY(-15px) scale(1.05);
+    box-shadow: 0 8px 15px rgba(0,0,0,0.5);
+    z-index: 10;
+}
+
+.card.red {
+    color: #d32f2f;
+}
+
+.card.black {
+    color: #212121;
+}
+
+.card.legal {
+    border: 2px solid #51cf66;
+    box-shadow: 0 0 10px rgba(81, 207, 102, 0.6);
 }
 
 .card.illegal {
     opacity: 0.45;
     cursor: not-allowed;
-    filter: grayscale(30%);
+}
+
+.card.hint {
+    animation: hintPulse 0.8s infinite alternate;
+    border: 2px solid gold;
+}
+
+@keyframes hintPulse {
+    0% { transform: translateY(0); box-shadow: 0 0 5px gold; }
+    100% { transform: translateY(-12px); box-shadow: 0 0 15px gold; }
 }
 
 .card-top {
-    font-size: 0.85rem;
+    font-size: 0.9rem;
     line-height: 1;
+    text-align: left;
 }
 
 .card-center {
-    font-size: 1.6rem;
+    font-size: 1.8rem;
     text-align: center;
     align-self: center;
 }
 
 .card-bottom {
-    font-size: 0.85rem;
+    font-size: 0.9rem;
     line-height: 1;
-    transform: rotate(180deg);
     text-align: right;
+    transform: rotate(180deg);
+}
+
+/* Löve Alanındaki Kartlar (4 Yönlü) */
+#trick-area {
+    position: relative;
+    width: 100%;
+    height: 100%;
+}
+
+.trick-card {
+    position: absolute;
+    width: 65px;
+    height: 95px;
+    background: #fff;
+    color: #222;
+    border-radius: 5px;
+    border: 1px solid #999;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 5px;
+    box-sizing: border-box;
+    font-size: 0.85rem;
+    font-weight: bold;
+}
+
+.trick-card.red { color: #d32f2f; }
+.trick-card.black { color: #212121; }
+
+/* Konumlandırma */
+.trick-card.pos-north { top: 10px; left: calc(50% - 32px); }
+.trick-card.pos-south { bottom: 10px; left: calc(50% - 32px); }
+.trick-card.pos-west { top: calc(50% - 45px); left: 25px; }
+.trick-card.pos-east { top: calc(50% - 45px); right: 25px; }
+
+.trick-card.trick-winner {
+    border: 2px solid gold;
+    box-shadow: 0 0 14px rgba(255, 215, 0, 0.85);
+    transform: scale(1.06);
+    z-index: 5;
+}
+
+#action-banner {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0, 20, 10, 0.92);
+    color: gold;
+    border: 1px solid gold;
+    padding: 4px 12px;
+    border-radius: 14px;
+    font-size: 0.8rem;
+    font-weight: bold;
+    z-index: 15;
+    white-space: nowrap;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
+}
+
+.player-area.active-turn {
+    border-color: gold;
+    box-shadow: 0 0 12px rgba(255, 215, 0, 0.55);
+}
+
+/* Canlı Ceza Kartları Takip Şeridi (Kupa Almaz / Kız Almaz / Erkek Almaz) */
+.penalty-tracker {
+    background: rgba(0, 25, 12, 0.88);
+    border: 1px solid rgba(255, 215, 0, 0.45);
+    border-radius: 10px;
+    padding: 6px 12px;
+    margin-top: 8px;
+    font-size: 0.8rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+}
+
+.penalty-tracker-title {
+    color: gold;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+.penalty-tracker-players {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    align-items: center;
+    flex: 1;
+    justify-content: flex-end;
+}
+
+.penalty-player-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    background: rgba(0, 0, 0, 0.28);
+    padding: 2px 8px;
+    border-radius: 6px;
+}
+
+.penalty-player-name {
+    color: #eee;
+    font-weight: 600;
+    font-size: 0.78rem;
+}
+
+.taken-cards {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 3px;
+    margin-top: 5px;
+    min-height: 0;
+}
+
+#you-taken-cards {
+    justify-content: flex-start;
+    margin-top: 0;
+    margin-bottom: 6px;
+}
+
+.mini-card-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.2);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 0.72rem;
+    font-weight: bold;
+    line-height: 1.25;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.mini-card-chip.red {
+    color: #d32f2f;
+}
+
+.mini-card-chip.black {
+    color: #212121;
+}
+
+/* 4-Renk Deste */
+.four-color-deck .card[data-suit="D"],
+.four-color-deck .trick-card[data-suit="D"],
+.four-color-deck .mini-card-chip[data-suit="D"] {
+    color: #1976d2;
+}
+
+.four-color-deck .card[data-suit="C"],
+.four-color-deck .trick-card[data-suit="C"],
+.four-color-deck .mini-card-chip[data-suit="C"] {
+    color: #2e7d32;
+}
+
+.remaining-cards-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    background: rgba(255, 215, 0, 0.12);
+    border: 1px solid rgba(255, 215, 0, 0.35);
+    padding: 2px 8px;
+    border-radius: 6px;
+}
+
+.remaining-cards-label {
+    color: #ffd700;
+    font-weight: 600;
+    font-size: 0.76rem;
+}
+
+/* Son Löve Tahtası */
+.last-trick-board {
+    position: relative;
+    width: 280px;
+    height: 230px;
+    margin: 0 auto;
+    background: rgba(0, 45, 22, 0.55);
+    border: 2px dashed rgba(255, 215, 0, 0.45);
+    border-radius: 14px;
+}
+
+.last-trick-board .trick-card {
+    height: auto;
+    min-height: 82px;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+}
+
+.last-trick-board .trick-card.pos-north { top: 8px; left: calc(50% - 32px); }
+.last-trick-board .trick-card.pos-south { bottom: 8px; left: calc(50% - 32px); }
+.last-trick-board .trick-card.pos-west { top: calc(50% - 41px); left: 16px; }
+.last-trick-board .trick-card.pos-east { top: calc(50% - 41px); right: 16px; }
+
+.trick-card-owner {
+    font-size: 0.62rem;
+    color: #333;
+    background: rgba(255, 215, 0, 0.25);
+    border-radius: 3px;
+    padding: 0 3px;
+    max-width: 58px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Kontrat Hak Tablosu */
+.global-quotas-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: center;
+    margin: 10px 0;
+}
+
+.quota-pill {
+    background: rgba(0, 45, 22, 0.85);
+    border: 1px solid rgba(255, 215, 0, 0.55);
+    color: #ffd700;
+    padding: 4px 10px;
+    border-radius: 12px;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.quota-pill.exhausted {
+    opacity: 0.45;
+    border-color: rgba(255, 255, 255, 0.25);
+    color: #ccc;
 }
 
 /* Modallar */
@@ -272,10 +759,12 @@ nav button:hover {
     left: 0;
     width: 100%;
     height: 100%;
-    background: rgba(0, 0, 0, 0.7);
+    background: rgba(0, 0, 0, 0.75);
+    z-index: 1000;
     justify-content: center;
     align-items: center;
-    z-index: 1000;
+    padding: 15px;
+    box-sizing: border-box;
 }
 
 .modal-content {
@@ -283,91 +772,220 @@ nav button:hover {
     border: 2px solid gold;
     border-radius: 12px;
     padding: 25px;
-    width: 90%;
-    max-width: 600px;
-    box-shadow: 0 8px 25px rgba(0,0,0,0.8);
-    position: relative;
-    max-height: 85vh;
+    width: 100%;
+    max-width: 500px;
+    text-align: center;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+    box-sizing: border-box;
+    max-height: 90vh;
     overflow-y: auto;
 }
 
-.close-btn {
-    position: absolute;
-    top: 15px;
-    right: 20px;
-    font-size: 1.5rem;
+.modal-content h2 {
     color: gold;
-    cursor: pointer;
-    font-weight: bold;
+    margin-top: 0;
 }
 
-.close-btn:hover {
-    color: #fff;
-}
-
-.contract-grid {
+.contract-options, .trump-options {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
-    margin-top: 15px;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 15px;
 }
 
-.contract-btn {
-    background: linear-gradient(to bottom, #004d26, #002b14);
-    color: #fff;
+.contract-options button, .trump-options button, .modal-content button {
+    background: linear-gradient(to bottom, #d4af37, #aa820a);
+    color: #00220a;
     border: 1px solid gold;
-    padding: 12px;
-    border-radius: 8px;
-    cursor: pointer;
+    padding: 10px 8px;
+    border-radius: 6px;
     font-weight: bold;
-    text-align: left;
+    cursor: pointer;
+    font-size: 0.85rem;
     transition: all 0.2s;
 }
 
-.contract-btn:hover:not(:disabled) {
-    background: #006633;
-    border-color: #fff;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 10px rgba(255,215,0,0.3);
+.contract-options button:hover, .trump-options button:hover, .modal-content button:hover {
+    background: #fff;
+    color: #00331a;
 }
 
-.contract-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-    border-color: #555;
-}
-
-.contract-title {
+.contract-category-title {
+    font-size: 0.9rem;
     color: gold;
-    font-size: 1rem;
-    display: block;
-    margin-bottom: 4px;
-}
-
-.contract-desc {
-    font-size: 0.75rem;
-    color: #ccc;
+    text-align: left;
+    margin: 10px 0 6px 0;
+    font-weight: bold;
+    border-bottom: 1px solid rgba(255,215,0,0.3);
+    padding-bottom: 3px;
 }
 
 /* Toast Bildirimi */
 #toast-message {
-    display: none;
     position: fixed;
-    bottom: 30px;
+    top: 20px;
     left: 50%;
     transform: translateX(-50%);
-    background: rgba(20, 20, 20, 0.95);
-    color: #ff6b6b;
-    border: 1px solid #ff6b6b;
+    background: rgba(0, 0, 0, 0.85);
+    color: gold;
+    border: 1px solid gold;
     padding: 10px 20px;
     border-radius: 8px;
-    font-weight: bold;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.6);
     z-index: 2000;
-    text-align: center;
+    font-weight: bold;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+    animation: fadeInOut 0.3s ease;
 }
 
 #toast-message.success {
     color: #51cf66;
     border-color: #51cf66;
+}
+
+@keyframes fadeInOut {
+    from { opacity: 0; transform: translate(-50%, -10px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* ==========================================
+   MOBIL RESPONSIVE KURALLARI (@media max-width: 768px)
+   ========================================== */
+@media (max-width: 768px) {
+    #king-table {
+        padding: 6px 8px;
+        min-height: 100vh;
+        justify-content: space-between;
+    }
+
+    header {
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px;
+    }
+
+    header h1 {
+        font-size: 1.2rem;
+    }
+
+    #status-bar {
+        font-size: 0.75rem;
+        gap: 6px;
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+
+    #status-bar span {
+        padding: 2px 6px;
+    }
+
+    nav {
+        gap: 4px;
+        justify-content: center;
+    }
+
+    nav button {
+        padding: 4px 8px;
+        font-size: 0.72rem;
+    }
+
+    #game-area {
+        grid-template-columns: 85px 1fr 85px;
+        grid-template-rows: auto 1fr;
+        gap: 6px;
+        margin: 4px 0;
+    }
+
+    .bot-panel {
+        width: 82px;
+        padding: 4px 6px;
+    }
+
+    .bot-name {
+        font-size: 0.75rem;
+        margin-bottom: 2px;
+    }
+
+    .bot-info, .bot-card-count {
+        font-size: 0.62rem;
+    }
+
+    #table-center {
+        height: 140px;
+    }
+
+    .trick-card {
+        width: 48px;
+        height: 70px;
+        font-size: 0.65rem;
+        padding: 3px;
+    }
+
+    .trick-card.pos-north { top: 5px; left: calc(50% - 24px); }
+    .trick-card.pos-south { bottom: 5px; left: calc(50% - 24px); }
+    .trick-card.pos-west { top: calc(50% - 35px); left: 8px; }
+    .trick-card.pos-east { top: calc(50% - 35px); right: 8px; }
+
+    #player-section {
+        padding: 8px 10px;
+    }
+
+    .player-header {
+        font-size: 0.8rem;
+        margin-bottom: 6px;
+    }
+
+    #player-hand {
+        gap: -35px; /* Daha fazla üst üste binme */
+        min-height: 105px;
+        overflow-x: auto;
+        justify-content: flex-start; /* Mobilde yatay kaydırma kolaylığı */
+        padding-bottom: 4px;
+    }
+
+    .card {
+        width: 55px;
+        height: 82px;
+        margin-right: -32px;
+        padding: 4px;
+        font-size: 0.75rem;
+    }
+
+    .card-center {
+        font-size: 1.2rem;
+    }
+
+    .modal-content {
+        padding: 15px;
+        max-width: 92%;
+    }
+
+    .contract-options, .trump-options {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 6px;
+    }
+
+    .auth-card, .lobby-card {
+        padding: 20px;
+        max-width: 95%;
+    }
+
+    .lobby-modes-grid {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+
+    .penalty-tracker {
+        padding: 4px 8px;
+        font-size: 0.72rem;
+        gap: 4px 8px;
+    }
+
+    .penalty-tracker-players {
+        justify-content: flex-start;
+    }
+
+    .mini-card-chip {
+        font-size: 0.65rem;
+        padding: 1px 4px;
+    }
 }
