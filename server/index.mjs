@@ -117,6 +117,7 @@ function broadcastRoomState(room) {
             const masked = getMaskedState(room, client.seatIndex);
             sendWsMessage(client.socket, {
                 type: 'STATE_UPDATE',
+                seatIndex: client.seatIndex,
                 room: {
                     roomId: room.roomId,
                     status: room.status,
@@ -332,6 +333,22 @@ function handleClientMessage(client, msg) {
                 broadcastRoomState(room);
                 broadcastRoomList();
                 logEvent('info', 'JOIN_ROOM', { roomId: room.roomId, playerName: roomName, seatIndex: client.seatIndex });
+                break;
+            }
+            case 'LEAVE_ROOM': {
+                if (client.roomId) {
+                    const leftRoomId = client.roomId;
+                    leaveRoom(client.clientId, (r) => {
+                        broadcastRoomState(r);
+                        broadcastRoomList();
+                    });
+                    const leftRoom = getRoom(leftRoomId);
+                    if (leftRoom) broadcastRoomState(leftRoom);
+                    client.roomId = null;
+                    client.seatIndex = null;
+                    broadcastRoomList();
+                    logEvent('info', 'LEAVE_ROOM', { roomId: leftRoomId });
+                }
                 break;
             }
             case 'REJOIN_ROOM': {

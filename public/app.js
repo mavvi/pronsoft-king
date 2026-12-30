@@ -207,7 +207,11 @@ function initLobby() {
 }
 
 window.returnToLobby = function() {
-    isOnlineMode = false;
+    if (isOnlineMode && onlineRoomCode) {
+        leaveOnlineRoom();
+    } else {
+        isOnlineMode = false;
+    }
     showScreen('lobby-screen');
 };
 
@@ -936,12 +940,45 @@ window.closeModal = function(modalId) {
 };
 
 // ==========================================
-// WEBSOCKET & ONLINE MULTIPLAYER (Phase 11)
+// WEBSOCKET & ONLINE MULTIPLAYER (Phase 11 + REJOIN_ROOM)
 // ==========================================
 let wsClient = null;
 let onlineRoomCode = null;
 let isOnlineMode = false;
 let onlinePlayerSeat = 0;
+let pendingWsQueue = [];
+let reconnectTimer = null;
+
+function saveOnlineSession(roomId, seatIndex, nickname) {
+    try {
+        if (!roomId || typeof seatIndex !== 'number') return;
+        localStorage.setItem('king_online_session', JSON.stringify({
+            roomId,
+            seatIndex,
+            nickname: nickname || currentPlayerName
+        }));
+    } catch (e) {}
+}
+
+function clearOnlineSession() {
+    try {
+        localStorage.removeItem('king_online_session');
+    } catch (e) {}
+}
+
+function loadOnlineSession() {
+    try {
+        const raw = localStorage.getItem('king_online_session');
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.roomId === 'string' && parsed.roomId && typeof parsed.seatIndex === 'number') {
+            return parsed;
+        }
+        return null;
+    } catch (e) {
+        return null;
+    }
+}
 
 function getWebSocketUrl() {
     const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -949,10 +986,32 @@ function getWebSocketUrl() {
 }
 
 window.connectOnlineWebSocket = function() {
-    if (wsClient && wsClient.readyState === WebSocket.OPEN) return wsClient;
+    if (wsClient && (wsClient.readyState === WebSocket.OPEN || wsClient.readyState === WebSocket.CONNECTING)) {
+        return wsClient;
+    }
     try {
         wsClient = new WebSocket(getWebSocketUrl());
-        wsClient.onopen = () => console.log("WebSocket bağlantısı başarılı.");
+        wsClient.onopen = () => {
+            console.log("WebSocket bağlantısı başarılı.");
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+            const queue = pendingWsQueue.splice(0, pendingWsQueue.length);
+            let sentRejoin = false;
+            queue.forEach(payload => {
+                if (payload.type === 'REJOIN_ROOM') sentRejoin = true;
+                wsClient.send(JSON.stringify(payload));
+            });
+            if (!sentRejoin && isOnlineMode && onlineRoomCode) {
+                wsClient.send(JSON.stringify({
+                    type: 'REJOIN_ROOM',
+                    roomId: onlineRoomCode,
+                    seatIndex: onlinePlayerSeat,
+                    playerName: currentPlayerName
+                }));
+            }
+        };
         wsClient.onmessage = (event) => {
             try {
                 const msg = JSON.parse(event.data);
@@ -967,6 +1026,15 @@ window.connectOnlineWebSocket = function() {
         };
         wsClient.onclose = () => {
             console.log("WebSocket kapandı.");
+            wsClient = null;
+            if (isOnlineMode && onlineRoomCode && !reconnectTimer) {
+                reconnectTimer = setTimeout(() => {
+                    reconnectTimer = null;
+                    if (isOnlineMode && onlineRoomCode) {
+                        connectOnlineWebSocket();
+                    }
+                }, 2000);
+            }
         };
     } catch (e) {
         console.error("WS bağlantı kurulamadı:", e);
@@ -975,28 +1043,25 @@ window.connectOnlineWebSocket = function() {
 };
 
 function sendWsMessage(type, payload = {}) {
+    const message = { type, ...payload };
     const client = connectOnlineWebSocket();
     if (client && client.readyState === WebSocket.OPEN) {
-        client.send(JSON.stringify({ type, ...payload }));
+        client.send(JSON.stringify(message));
     } else {
-        setTimeout(() => {
-            if (client && client.readyState === WebSocket.OPEN) {
-                client.send(JSON.stringify({ type, ...payload }));
-            } else {
-                showToast("Sunucuya bağlanılamadı.");
-            }
-        }, 800);
+        pendingWsQueue.push(message);
     }
 }
 
 window.createOnlineRoom = function() {
     const nickname = document.getElementById('online-nickname').value.trim() || currentPlayerName;
+    currentPlayerName = nickname;
     sendWsMessage('CREATE_ROOM', { nickname });
 };
 
 window.joinOnlineRoom = function() {
     const code = document.getElementById('room-code-input').value.trim().toUpperCase();
     const nickname = document.getElementById('online-nickname').value.trim() || currentPlayerName;
+    currentPlayerName = nickname;
     if (!code) {
         showToast("Lütfen geçerli bir oda kodu girin.");
         return;
@@ -1005,12 +1070,16 @@ window.joinOnlineRoom = function() {
 };
 
 window.leaveOnlineRoom = function() {
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
     if (onlineRoomCode) {
         sendWsMessage('LEAVE_ROOM', { roomId: onlineRoomCode });
     }
     onlineRoomCode = null;
     isOnlineMode = false;
-    localStorage.removeItem('king_online_session');
+    clearOnlineSession();
     document.getElementById('online-view-main').style.display = 'block';
     document.getElementById('online-view-lobby').style.display = 'none';
     showToast("Odadan ayrıldınız.");
@@ -1029,6 +1098,8 @@ function handleServerMessage(msg) {
         case 'ROOM_UPDATE':
             onlineRoomCode = msg.roomCode;
             onlinePlayerSeat = msg.seatIndex !== undefined ? msg.seatIndex : 0;
+            isOnlineMode = true;
+            saveOnlineSession(onlineRoomCode, onlinePlayerSeat, currentPlayerName);
             document.getElementById('lobby-room-code-badge').innerText = onlineRoomCode;
             document.getElementById('online-view-main').style.display = 'none';
             document.getElementById('online-view-lobby').style.display = 'block';
@@ -1048,8 +1119,18 @@ function handleServerMessage(msg) {
             isOnlineMode = true;
             gameState = msg.gameState;
             window.gameState = gameState;
-            if (gameState && typeof gameState.seatIndex === 'number') {
+            if (typeof msg.seatIndex === 'number') {
+                onlinePlayerSeat = msg.seatIndex;
+            } else if (gameState && typeof gameState.seatIndex === 'number') {
                 onlinePlayerSeat = gameState.seatIndex;
+            }
+            if (msg.room && msg.room.roomId) {
+                onlineRoomCode = msg.room.roomId;
+            }
+            if (onlineRoomCode && (!gameState || gameState.phase !== 'GAME_END')) {
+                saveOnlineSession(onlineRoomCode, onlinePlayerSeat, currentPlayerName);
+            } else if (gameState && gameState.phase === 'GAME_END') {
+                clearOnlineSession();
             }
             if (gameState && gameState.table && gameState.table.length > 0) {
                 showingCompletedTrick = false;
@@ -1067,6 +1148,7 @@ function handleServerMessage(msg) {
                 renderLobbySeats(msg.room.players || []);
                 const hc = document.getElementById('host-controls');
                 if (hc) hc.style.display = 'block';
+                openModal('online-modal');
             } else {
                 closeModal('online-modal');
                 showScreen('king-table');
@@ -1120,6 +1202,19 @@ function handleServerMessage(msg) {
             break;
 
         case 'ERROR':
+            if (msg.message && /Oda bulunamadı|Oyuncu koltuğu bulunamadı/i.test(msg.message)) {
+                clearOnlineSession();
+                isOnlineMode = false;
+                onlineRoomCode = null;
+                if (reconnectTimer) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
+                const savedUser = (() => {
+                    try { return JSON.parse(localStorage.getItem('king_user') || 'null'); } catch { return null; }
+                })();
+                showScreen(savedUser && savedUser.name ? 'lobby-screen' : 'auth-screen');
+            }
             showToast(msg.message || 'Bir hata oluştu.');
             break;
 
@@ -1168,7 +1263,7 @@ function renderLobbySeats(players) {
         const p = players[i];
         const isOccupied = !!p;
         const seatName = i === 0 ? 'Oda Kurucu' : `Oyuncu ${i+1}`;
-        const occupantName = isOccupied ? (p.nickname || `Oyuncu ${i+1}`) : 'Boş Koltuk (Bot)';
+        const occupantName = isOccupied ? (p.name || p.nickname || `Oyuncu ${i+1}`) : 'Boş Koltuk (Bot)';
         html += `
             <div style="background: rgba(0,20,10,0.6); border:1px solid ${isOccupied ? 'gold' : 'rgba(255,215,0,0.3)'}; padding:10px; border-radius:8px; text-align:center;">
                 <div style="font-size:0.75rem; color:#aaa;">${seatName}</div>
@@ -1198,7 +1293,40 @@ function symbolForSuit(suit) {
     return suitToSymbol(suit);
 }
 
-// Sayfa yüklendiğinde başlangıç ekranı (#auth-screen) gösterilir
+// Sayfa yüklendiğinde oturum ve varsa önceki online oda (REJOIN_ROOM) geri yüklenir
 window.addEventListener('DOMContentLoaded', () => {
-    showScreen('auth-screen');
+    let savedUser = null;
+    try {
+        savedUser = JSON.parse(localStorage.getItem('king_user') || 'null');
+    } catch (e) {
+        savedUser = null;
+    }
+
+    if (savedUser && savedUser.name) {
+        currentPlayerName = savedUser.name;
+        const nameInput = document.getElementById('player-nickname-input');
+        if (nameInput) nameInput.value = currentPlayerName;
+        if (savedUser.picture) {
+            const avatarEl = document.getElementById('lobby-avatar');
+            if (avatarEl) {
+                avatarEl.innerHTML = `<img src="${savedUser.picture}" alt="Avatar" style="width:36px; height:36px; border-radius:50%; object-fit:cover; vertical-align:middle;">`;
+            }
+        }
+        initLobby();
+    } else {
+        showScreen('auth-screen');
+    }
+
+    const savedSession = loadOnlineSession();
+    if (savedSession) {
+        onlineRoomCode = savedSession.roomId;
+        onlinePlayerSeat = savedSession.seatIndex;
+        isOnlineMode = true;
+        showToast("Önceki online odaya yeniden bağlanılıyor...");
+        sendWsMessage('REJOIN_ROOM', {
+            roomId: savedSession.roomId,
+            seatIndex: savedSession.seatIndex,
+            playerName: savedSession.nickname || currentPlayerName
+        });
+    }
 });
