@@ -1,276 +1,546 @@
 package main
 
 import (
+	"bufio"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"log"
+	"mime"
 	"net"
 	"net/http"
-	"strconv"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
-	"backend-go/engine"
+	"pronsoft-king/backend-go/engine"
+	"pronsoft-king/backend-go/room"
 )
 
-type Client struct {
-	conn   net.Conn
-	roomID string
-	send   chan []byte
+type logEntry struct {
+	Time    string `json:"time"`
+	Level   string `json:"level"`
+	Event   string `json:"event"`
+	Details any    `json:"details"`
 }
 
-type Room struct {
-	ID      string
-	Clients map[*Client]bool
-	State   engine.GameState
-	Mutex   sync.Mutex
+type wsClient struct {
+	id        string
+	conn      net.Conn
+	br        *bufio.Reader
+	writeMu   sync.Mutex
+	roomID    string
+	seatIndex int
 }
 
 var (
-	rooms     = make(map[string]*Room)
-	roomsMu   sync.Mutex
-	upgraderMu sync.Mutex
+	roomMgr   = room.NewManager()
+	clientsMu sync.RWMutex
+	clients   = make(map[string]*wsClient)
+
+	logMu     sync.Mutex
+	logBuffer = make([]logEntry, 0, 200)
+	logsDir   = "logs"
 )
 
-func main() {
-	mux := http.NewServeMux()
+func init() {
+	_ = os.MkdirAll(logsDir, 0o755)
+	_ = mime.AddExtensionType(".js", "application/javascript; charset=utf-8")
+	_ = mime.AddExtensionType(".css", "text/css; charset=utf-8")
+	_ = mime.AddExtensionType(".svg", "image/svg+xml")
+}
 
-	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"status":"ok","engine":"go-authoritative","timestamp":` + strconv.FormatInt(time.Now().Unix(), 10) + `}`))
-	})
-
-	mux.HandleFunc("/ws", handleWebSocket)
-
-	log.Println("Pronsoft King Go Authoritative WebSocket Server running on :8080...")
-	if err := http.ListenAndServe(":8080", mux); err != nil {
-		log.Fatalf("Server failed: %v", err)
+func recordLog(level, event string, details any) {
+	entry := logEntry{
+		Time:    time.Now().UTC().Format(time.RFC3339),
+		Level:   level,
+		Event:   event,
+		Details: details,
+	}
+	logMu.Lock()
+	logBuffer = append(logBuffer, entry)
+	if len(logBuffer) > 200 {
+		logBuffer = logBuffer[len(logBuffer)-200:]
+	}
+	line, _ := json.Marshal(entry)
+	if f, err := os.OpenFile(filepath.Join(logsDir, "king.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		_, _ = f.Write(append(line, '\n'))
+		_ = f.Close()
+	}
+	logMu.Unlock()
+	if level == "error" {
+		log.Printf("[ERROR] [%s] %v", event, details)
+	} else {
+		log.Printf("[INFO] [%s] %v", event, details)
 	}
 }
 
-func handleWebSocket(w http.ResponseWriter, r *http.Request) {
-	upgraderMu.Lock()
-	conn, bufrw, err := w.(http.Hijacker).Hijack()
-	upgraderMu.Unlock()
+func randomHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (c *wsClient) sendJSON(obj any) error {
+	payload, err := json.Marshal(obj)
+	if err != nil {
+		return err
+	}
+	return c.writeFrame(0x1, payload)
+}
+
+func (c *wsClient) writeFrame(opcode byte, payload []byte) error {
+	length := len(payload)
+	var header []byte
+	if length <= 125 {
+		header = []byte{0x80 | opcode, byte(length)}
+	} else if length <= 65535 {
+		header = make([]byte, 4)
+		header[0] = 0x80 | opcode
+		header[1] = 126
+		binary.BigEndian.PutUint16(header[2:4], uint16(length))
+	} else {
+		header = make([]byte, 10)
+		header[0] = 0x80 | opcode
+		header[1] = 127
+		binary.BigEndian.PutUint64(header[2:10], uint64(length))
+	}
+
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if _, err := c.conn.Write(header); err != nil {
+		return err
+	}
+	if length > 0 {
+		if _, err := c.conn.Write(payload); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readFrame(br *bufio.Reader) (byte, []byte, error) {
+	hdr := make([]byte, 2)
+	if _, err := io.ReadFull(br, hdr); err != nil {
+		return 0, nil, err
+	}
+	opcode := hdr[0] & 0x0f
+	masked := (hdr[1] & 0x80) != 0
+	length := uint64(hdr[1] & 0x7f)
+
+	switch length {
+	case 126:
+		ext := make([]byte, 2)
+		if _, err := io.ReadFull(br, ext); err != nil {
+			return 0, nil, err
+		}
+		length = uint64(binary.BigEndian.Uint16(ext))
+	case 127:
+		ext := make([]byte, 8)
+		if _, err := io.ReadFull(br, ext); err != nil {
+			return 0, nil, err
+		}
+		length = binary.BigEndian.Uint64(ext)
+	}
+
+	if length > 1024*1024 {
+		return 0, nil, io.ErrShortBuffer
+	}
+
+	var maskKey [4]byte
+	if masked {
+		if _, err := io.ReadFull(br, maskKey[:]); err != nil {
+			return 0, nil, err
+		}
+	}
+
+	payload := make([]byte, length)
+	if length > 0 {
+		if _, err := io.ReadFull(br, payload); err != nil {
+			return 0, nil, err
+		}
+		if masked {
+			for i := range payload {
+				payload[i] ^= maskKey[i%4]
+			}
+		}
+	}
+	return opcode, payload, nil
+}
+
+func broadcastRoomState(r *room.Room) {
+	if r == nil {
+		return
+	}
+	summary := roomMgr.RoomSummary(r)
+
+	clientsMu.RLock()
+	targets := make([]*wsClient, 0)
+	for _, c := range clients {
+		if c.roomID == r.RoomID {
+			targets = append(targets, c)
+		}
+	}
+	clientsMu.RUnlock()
+
+	for _, c := range targets {
+		masked := roomMgr.GetMaskedState(r, c.seatIndex)
+		_ = c.sendJSON(map[string]any{
+			"type":      "STATE_UPDATE",
+			"seatIndex": c.seatIndex,
+			"room":      summary,
+			"gameState": masked,
+		})
+	}
+}
+
+func broadcastRoomList() {
+	list := roomMgr.GetPublicRooms()
+	msg := map[string]any{"type": "ROOM_LIST", "rooms": list}
+	clientsMu.RLock()
+	defer clientsMu.RUnlock()
+	for _, c := range clients {
+		_ = c.sendJSON(msg)
+	}
+}
+
+func broadcastChat(roomID, sender, text string) {
+	msg := map[string]any{
+		"type":   "CHAT_MESSAGE",
+		"sender": sender,
+		"text":   text,
+		"time":   time.Now().Format("15:04"),
+	}
+	clientsMu.RLock()
+	defer clientsMu.RUnlock()
+	for _, c := range clients {
+		if c.roomID == roomID {
+			_ = c.sendJSON(msg)
+		}
+	}
+}
+
+type incomingMessage struct {
+	Type       string       `json:"type"`
+	RoomID     string       `json:"roomId"`
+	PlayerName string       `json:"playerName"`
+	Nickname   string       `json:"nickname"`
+	TotalDeals int          `json:"totalDeals"`
+	SeatIndex  int          `json:"seatIndex"`
+	Contract   string       `json:"contract"`
+	Card       *engine.Card `json:"card"`
+	Text       string       `json:"text"`
+	Sender     string       `json:"sender"`
+	Limit      int          `json:"limit"`
+	Message    string       `json:"message"`
+	Stack      string       `json:"stack"`
+	Context    any          `json:"context"`
+}
+
+func handleWSMessage(c *wsClient, raw []byte) {
+	var msg incomingMessage
+	if err := json.Unmarshal(raw, &msg); err != nil {
+		_ = c.sendJSON(map[string]any{"type": "ERROR", "message": "Geçersiz mesaj biçimi."})
+		return
+	}
+
+	name := strings.TrimSpace(msg.PlayerName)
+	if name == "" {
+		name = strings.TrimSpace(msg.Nickname)
+	}
+
+	switch msg.Type {
+	case "CREATE_ROOM":
+		if name == "" {
+			name = "Oyuncu 1"
+		}
+		r := roomMgr.CreateRoom(c.id, name, msg.TotalDeals)
+		c.roomID = r.RoomID
+		c.seatIndex = 0
+		broadcastRoomState(r)
+		broadcastRoomList()
+		recordLog("info", "CREATE_ROOM", map[string]any{"roomId": r.RoomID, "host": name})
+
+	case "JOIN_ROOM":
+		r, seat, err := roomMgr.JoinRoom(strings.ToUpper(strings.TrimSpace(msg.RoomID)), c.id, name)
+		if err != nil {
+			_ = c.sendJSON(map[string]any{"type": "ERROR", "message": err.Error()})
+			return
+		}
+		c.roomID = r.RoomID
+		c.seatIndex = seat
+		broadcastRoomState(r)
+		broadcastRoomList()
+		recordLog("info", "JOIN_ROOM", map[string]any{"roomId": r.RoomID, "player": name, "seatIndex": seat})
+
+	case "REJOIN_ROOM":
+		roomID := strings.ToUpper(strings.TrimSpace(msg.RoomID))
+		r, err := roomMgr.RejoinRoom(roomID, c.id, msg.SeatIndex, name, broadcastRoomState)
+		if err != nil {
+			_ = c.sendJSON(map[string]any{"type": "ERROR", "message": err.Error()})
+			return
+		}
+		c.roomID = r.RoomID
+		c.seatIndex = msg.SeatIndex
+		broadcastRoomState(r)
+		roomMgr.ProcessBotTurnsIfNeeded(r, broadcastRoomState)
+		recordLog("info", "REJOIN_ROOM", map[string]any{"roomId": r.RoomID, "seatIndex": msg.SeatIndex, "player": name})
+
+	case "LEAVE_ROOM":
+		if c.roomID != "" {
+			leftID := c.roomID
+			roomMgr.LeaveRoom(c.id, broadcastRoomState)
+			if lr := roomMgr.GetRoom(leftID); lr != nil {
+				broadcastRoomState(lr)
+			}
+			c.roomID = ""
+			c.seatIndex = -1
+			broadcastRoomList()
+			recordLog("info", "LEAVE_ROOM", map[string]any{"roomId": leftID})
+		}
+
+	case "START_GAME":
+		targetID := c.roomID
+		if targetID == "" {
+			targetID = strings.ToUpper(strings.TrimSpace(msg.RoomID))
+		}
+		r, err := roomMgr.StartRoomWithBots(targetID, c.id, c.seatIndex, msg.TotalDeals)
+		if err != nil {
+			_ = c.sendJSON(map[string]any{"type": "ERROR", "message": err.Error()})
+			return
+		}
+		broadcastRoomState(r)
+		broadcastRoomList()
+		roomMgr.ProcessBotTurnsIfNeeded(r, broadcastRoomState)
+		recordLog("info", "START_GAME", map[string]any{"roomId": r.RoomID, "totalDeals": r.TotalDeals})
+
+	case "SELECT_CONTRACT":
+		r, err := roomMgr.HandleSelectContract(c.roomID, c.seatIndex, msg.Contract)
+		if err != nil {
+			_ = c.sendJSON(map[string]any{"type": "ERROR", "message": err.Error()})
+			return
+		}
+		broadcastRoomState(r)
+		roomMgr.ProcessBotTurnsIfNeeded(r, broadcastRoomState)
+		recordLog("info", "SELECT_CONTRACT", map[string]any{"roomId": r.RoomID, "seatIndex": c.seatIndex, "contract": msg.Contract})
+
+	case "PLAY_CARD":
+		if msg.Card == nil {
+			_ = c.sendJSON(map[string]any{"type": "ERROR", "message": "Geçersiz kart verisi."})
+			return
+		}
+		r, err := roomMgr.HandlePlayCard(c.roomID, c.seatIndex, *msg.Card)
+		if err != nil {
+			_ = c.sendJSON(map[string]any{"type": "ERROR", "message": err.Error()})
+			return
+		}
+		broadcastRoomState(r)
+		roomMgr.ProcessBotTurnsIfNeeded(r, broadcastRoomState)
+		recordLog("info", "PLAY_CARD", map[string]any{"roomId": r.RoomID, "seatIndex": c.seatIndex, "card": msg.Card})
+
+	case "NEXT_DEAL":
+		r, err := roomMgr.NextDeal(c.roomID)
+		if err != nil {
+			_ = c.sendJSON(map[string]any{"type": "ERROR", "message": err.Error()})
+			return
+		}
+		broadcastRoomState(r)
+		roomMgr.ProcessBotTurnsIfNeeded(r, broadcastRoomState)
+		recordLog("info", "NEXT_DEAL", map[string]any{"roomId": r.RoomID})
+
+	case "CHAT_MESSAGE":
+		if c.roomID == "" || strings.TrimSpace(msg.Text) == "" {
+			return
+		}
+		sender := msg.Sender
+		if r := roomMgr.GetRoom(c.roomID); r != nil {
+			r.Mu.Lock()
+			for _, p := range r.Players {
+				if p.SeatIndex == c.seatIndex {
+					sender = p.Name
+					break
+				}
+			}
+			r.Mu.Unlock()
+		}
+		if sender == "" {
+			sender = "Oyuncu"
+		}
+		broadcastChat(c.roomID, sender, strings.TrimSpace(msg.Text))
+
+	case "CLIENT_ERROR":
+		recordLog("error", "CLIENT_ERROR", map[string]any{"message": msg.Message, "stack": msg.Stack, "context": msg.Context})
+
+	case "GET_ERROR_LOG":
+		limit := msg.Limit
+		if limit <= 0 {
+			limit = 50
+		}
+		logMu.Lock()
+		start := len(logBuffer) - limit
+		if start < 0 {
+			start = 0
+		}
+		entries := make([]logEntry, len(logBuffer[start:]))
+		copy(entries, logBuffer[start:])
+		logMu.Unlock()
+		_ = c.sendJSON(map[string]any{"type": "ERROR_LOG", "entries": entries})
+	}
+}
+
+func handleWebSocketUpgrade(w http.ResponseWriter, r *http.Request) {
+	secKey := r.Header.Get("Sec-WebSocket-Key")
+	if secKey == "" {
+		http.Error(w, "Missing Sec-WebSocket-Key", http.StatusBadRequest)
+		return
+	}
+	hijacker, ok := w.(http.Hijacker)
+	if !ok {
+		http.Error(w, "Hijacking not supported", http.StatusInternalServerError)
+		return
+	}
+	conn, bufrw, err := hijacker.Hijack()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	secKey := r.Header.Get("Sec-WebSocket-Key")
 	h := sha1.New()
-	h.Write([]byte(secKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+	_, _ = h.Write([]byte(secKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	acceptKey := base64.StdEncoding.EncodeToString(h.Sum(nil))
 
-	response := "HTTP/1.1 101 Switching Protocols\r\n" +
+	resp := "HTTP/1.1 101 Switching Protocols\r\n" +
 		"Upgrade: websocket\r\n" +
 		"Connection: Upgrade\r\n" +
 		"Sec-WebSocket-Accept: " + acceptKey + "\r\n\r\n"
-	bufrw.WriteString(response)
-	bufrw.Flush()
+	_, _ = bufrw.WriteString(resp)
+	_ = bufrw.Flush()
 
-	client := &Client{conn: conn, send: make(chan []byte, 256)}
-
-	go writePump(client)
-	readPump(client)
-}
-
-func writePump(client *Client) {
-	for message := range client.send {
-		frameBytes := encodeWebSocketFrame(message)
-		client.conn.Write(frameBytes)
+	client := &wsClient{
+		id:        "client_" + randomHex(6),
+		conn:      conn,
+		br:        bufrw.Reader,
+		seatIndex: -1,
 	}
-}
 
-func readPump(client *Client) {
+	clientsMu.Lock()
+	clients[client.id] = client
+	clientsMu.Unlock()
+
 	defer func() {
-		client.conn.Close()
-		leaveRoom(client)
+		clientsMu.Lock()
+		delete(clients, client.id)
+		clientsMu.Unlock()
+		_ = conn.Close()
+		if client.roomID != "" {
+			roomMgr.LeaveRoom(client.id, broadcastRoomState)
+			broadcastRoomList()
+		}
 	}()
 
-	buf := make([]byte, 1024)
 	for {
-		n, err := client.conn.Read(buf)
+		opcode, payload, err := readFrame(client.br)
 		if err != nil {
 			break
 		}
-		messages := parseWebSocketFrames(buf[:n])
-		for _, msg := range messages {
-			handleClientMessage(client, msg)
+		switch opcode {
+		case 0x8: // Close
+			return
+		case 0x9: // Ping -> Pong
+			_ = client.writeFrame(0xA, payload)
+		case 0x1: // Text
+			handleWSMessage(client, payload)
 		}
 	}
 }
 
-func encodeWebSocketFrame(payload []byte) []byte {
-	length := len(payload)
-	var frame []byte
-	frame = append(frame, 0x81) // Text frame opcode
-	if length <= 125 {
-		frame = append(frame, byte(length))
-	} else if length <= 65535 {
-		frame = append(frame, 126)
-		frame = append(frame, byte(length>>8), byte(length&0xFF))
-	} else {
-		frame = append(frame, 127)
-		// 64-bit length omitted for simplicity of game frames
-	}
-	frame = append(frame, payload...)
-	return frame
+func isWebSocketRequest(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 }
 
-func parseWebSocketFrames(data []byte) []string {
-	var results []string
-	if len(data) < 2 {
-		return results
+func main() {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "4000"
 	}
-	// Simplified RFC 6455 frame parser for client-to-server masked frames
-	lengthCode := data[1] & 0x7F
-	payloadStartIndex := 2
-	var payloadLen int
-	if lengthCode == 126 {
-		payloadLen = int(data[2])<<8 | int(data[3])
-		payloadStartIndex = 4
-	} else if lengthCode == 127 {
-		payloadLen = int(data[2])<<24 | int(data[3])<<16 | int(data[4])<<8 | int(data[5])
-		payloadStartIndex = 10
-	} else {
-		payloadLen = int(lengthCode)
+	staticDir := os.Getenv("STATIC_DIR")
+	if staticDir == "" {
+		staticDir = "../frontend-vue/dist"
+	}
+	absStatic, err := filepath.Abs(staticDir)
+	if err != nil {
+		log.Fatalf("Invalid STATIC_DIR: %v", err)
 	}
 
-	if len(data) < payloadStartIndex+4+payloadLen {
-		return results
-	}
+	mux := http.NewServeMux()
 
-	masks := data[payloadStartIndex : payloadStartIndex+4]
-	payload := data[payloadStartIndex+4 : payloadStartIndex+4+payloadLen]
-
-	unmasked := make([]byte, payloadLen)
-	for i := 0; i < payloadLen; i++ {
-		unmasked[i] = payload[i] ^ masks[i%4]
-	}
-
-	results = append(results, string(unmasked))
-	return results
-}
-
-type IncomingMessage struct {
-	Type   string          `json:"type"`
-	RoomID string          `json:"roomId"`
-	Data   json.RawMessage `json:"data"`
-}
-
-func handleClientMessage(client *Client, rawMsg string) {
-	var msg IncomingMessage
-	if err := json.Unmarshal([]byte(rawMsg), &msg); err != nil {
-		return
-	}
-
-	switch msg.Type {
-	case "CREATE_ROOM":
-		roomID := generateRoomID()
-		room := &Room{
-			ID:      roomID,
-			Clients: map[*Client]bool{client: true},
-			State:   engine.NewGame(20),
-		}
-		roomsMu.Lock()
-		rooms[roomID] = room
-		roomsMu.Unlock()
-		client.roomID = roomID
-		sendRoomState(room)
-
-	case "JOIN_ROOM":
-		var data struct {
-			RoomID string `json:"roomId"`
-		}
-		json.Unmarshal(msg.Data, &data)
-		roomsMu.Lock()
-		room, exists := rooms[data.RoomID]
-		if exists {
-			room.Clients[client] = true
-			client.roomID = data.RoomID
-		}
-		roomsMu.Unlock()
-		if exists {
-			sendRoomState(room)
-		}
-
-	case "START_GAME":
-		roomsMu.Lock()
-		room := rooms[client.roomID]
-		roomsMu.Unlock()
-		if room != nil {
-			room.Mutex.Lock()
-			room.State = engine.NewGame(20)
-			room.Mutex.Unlock()
-			sendRoomState(room)
-		}
-
-	case "SELECT_CONTRACT":
-		var data struct {
-			Contract string `json:"contract"`
-		}
-		json.Unmarshal(msg.Data, &data)
-		roomsMu.Lock()
-		room := rooms[client.roomID]
-		roomsMu.Unlock()
-		if room != nil {
-			room.Mutex.Lock()
-			engine.ApplyContract(&room.State, data.Contract)
-			room.Mutex.Unlock()
-			sendRoomState(room)
-		}
-
-	case "PLAY_CARD":
-		var data struct {
-			Card engine.Card `json:"card"`
-		}
-		json.Unmarshal(msg.Data, &data)
-		roomsMu.Lock()
-		room := rooms[client.roomID]
-		roomsMu.Unlock()
-		if room != nil {
-			room.Mutex.Lock()
-			engine.PlayCard(&room.State, data.Card)
-			room.Mutex.Unlock()
-			sendRoomState(room)
-		}
-	}
-}
-
-func leaveRoom(client *Client) {
-	if client.roomID == "" {
-		return
-	}
-	roomsMu.Lock()
-	room := rooms[client.roomID]
-	if room != nil {
-		delete(room.Clients, client)
-		if len(room.Clients) == 0 {
-			delete(rooms, client.roomID)
-		}
-	}
-	roomsMu.Unlock()
-}
-
-func sendRoomState(room *Room) {
-	room.Mutex.Lock()
-	stateJSON, _ := json.Marshal(map[string]interface{}{
-		"type":  "ROOM_STATE",
-		"state": room.State,
+	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":    "ok",
+			"engine":    "go-authoritative",
+			"frontend":  "vue3",
+			"timestamp": time.Now().Unix(),
+		})
 	})
-	room.Mutex.Unlock()
 
-	for client := range room.Clients {
-		select {
-		case client.send <- stateJSON:
-		default:
+	mux.HandleFunc("/api/logs", func(w http.ResponseWriter, r *http.Request) {
+		logMu.Lock()
+		start := len(logBuffer) - 100
+		if start < 0 {
+			start = 0
 		}
-	}
-}
+		entries := make([]logEntry, len(logBuffer[start:]))
+		copy(entries, logBuffer[start:])
+		logMu.Unlock()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"count":   len(entries),
+			"logs":    entries,
+		})
+	})
 
-func generateRoomID() string {
-	return "ROOM" + string(rune('A'+time.Now().UnixNano()%26)) + "123"
+	mux.HandleFunc("/ws", handleWebSocketUpgrade)
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if isWebSocketRequest(r) {
+			handleWebSocketUpgrade(w, r)
+			return
+		}
+		cleanPath := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
+		if cleanPath == "." {
+			cleanPath = "index.html"
+		}
+		fullPath := filepath.Join(absStatic, cleanPath)
+		if !strings.HasPrefix(fullPath, absStatic) {
+			http.Error(w, "Erişim reddedildi.", http.StatusForbidden)
+			return
+		}
+
+		info, statErr := os.Stat(fullPath)
+		if statErr != nil || info.IsDir() {
+			fullPath = filepath.Join(absStatic, "index.html")
+		}
+
+		if strings.HasPrefix(cleanPath, "assets"+string(filepath.Separator)) || strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+		}
+		http.ServeFile(w, r, fullPath)
+	})
+
+	log.Printf("Pronsoft King Go Authoritative Server running on :%s (static=%s)", port, absStatic)
+	if err := http.ListenAndServe(":"+port, mux); err != nil {
+		log.Fatalf("Server failed: %v", err)
+	}
 }

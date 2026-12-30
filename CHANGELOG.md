@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## [Faz 15] - 2026-12-30
+- **Tam Go Authoritative Backend + Vue 3 Production Göçü:**
+  - `backend-go/`: `go.mod`, sıfır harici bağımlılıklı RFC 6455 WebSocket sunucusu (`main.go`), thread-safe oda yöneticisi (`room/manager.go`), `REJOIN_ROOM`, `LEAVE_ROOM`, `CHAT_MESSAGE`, 60sn bot devralma, statik SPA servisi, `/api/health` ve `/api/logs` uçları oluşturuldu.
+  - `backend-go/engine/`: Tüm Türk King kuralları (Rıfkı tek ♥A/♥K yeniden dağıtım, Koz çakma sonrası yükseltmeme, koz kırdıktan sonra koz çıkma, elde renk yoksa altına bile koz atma zorunluluğu, Kupa/Rıfkı `heartsBroken`, canlı alınan kart takibi ve usta bot AI) birebir aktarıldı ve kapsamlı Go testleri yazıldı.
+  - `frontend-vue/`: `package.json`, `tsconfig.json`, `vite.config.ts`, tip güvenli `kingEngine.ts` ve tam özellikli `App.vue` (Google/Misafir giriş, Lobi, Online oda & sohbet, `REJOIN_ROOM`, Son Löve, Haklar, Rıfkı uyarı modalı, canlı ceza kartı rozetleri, 4-Renk deste) production build hazır hâle getirildi.
+  - Canlı sunucu (`LXC 111 / 192.168.0.66`) Go binary + Vue 3 `dist/` yapısına geçirildi.
+
 ## [Faz 14] - 2024-06-15
 - **Vue 3 + TypeScript + Vite Modern Mobil & PWA Arayüzü**: `frontend-vue/` klasörü altında harici npm paketi eklemeden Vue 3 + TypeScript giriş, lobi ve responsive King masası arayüzü kuruldu.
 - **Zümrüt Çuha Masa ve 4-Renk Deste**: `frontend-vue/src/style.css` ile lüks zümrüt çuha masa tasarımı, 4-renk iskambil renk kodlaması ve mobil responsive `@media (max-width: 768px)` uyumu sağlandı.
