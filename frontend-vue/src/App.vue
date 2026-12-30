@@ -20,7 +20,8 @@ import {
   explainIllegalMove,
   playCard as enginePlayCard,
   chooseBotCard,
-  getSmartHint
+  getSmartHint,
+  computeLeaguePoints
 } from './kingEngine'
 
 type ScreenType = 'auth' | 'lobby' | 'waiting' | 'table'
@@ -205,14 +206,14 @@ async function fetchLeague() {
   } catch {}
 }
 
-async function recordSinglePlayerLeague(score: number, won: boolean) {
+async function recordSinglePlayerLeague(scores: number[]) {
   if (leagueSubmittedForGen === gameGeneration) return
   leagueSubmittedForGen = gameGeneration
   try {
     const res = await fetch('/api/league/record', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ playerName: playerName.value, score, won })
+      body: JSON.stringify({ playerName: playerName.value, scores: scores.slice(0, 4), playerSeat: 0 })
     })
     if (res.ok) {
       const data = await res.json()
@@ -446,8 +447,14 @@ const lastDealSummary = computed(() => {
 const finalStandings = computed(() => {
   const gs = gameState.value
   if (!gs) return []
+  const awarded = computeLeaguePoints(gs.scores)
   return gs.players
-    .map((name, seat) => ({ name, seat, score: gs.scores[seat] || 0 }))
+    .map((name, seat) => ({
+      name,
+      seat,
+      score: gs.scores[seat] || 0,
+      leaguePoints: awarded[seat] || 0
+    }))
     .sort((a, b) => b.score - a.score)
     .map((item, idx) => ({ ...item, rank: idx + 1 }))
 })
@@ -596,9 +603,7 @@ function handleTrickEnd() {
     if (gameState.value.phase === 'DEAL_END') {
       showSummaryModal.value = true
     } else if (gameState.value.phase === 'GAME_END') {
-      const gs = gameState.value
-      const maxScore = Math.max(...gs.scores)
-      recordSinglePlayerLeague(gs.scores[0], gs.scores[0] === maxScore)
+      recordSinglePlayerLeague(gameState.value.scores)
       showSummaryModal.value = true
     } else {
       checkBotTurn()
@@ -1044,6 +1049,7 @@ onBeforeUnmount(() => {
             <h3>🏆 Lig / Puan Durumu Tablosu</h3>
             <button class="btn-mini" @click="fetchLeague">Yenile</button>
           </div>
+          <p class="league-rule-note">Lig Puanlama: Tek kişi (+) → <strong>+6</strong> · İki kişi (+) → <strong>+3'er</strong> · Üç kişi (+) → <strong>+2'şer</strong> Lig Puanı (0 ve altı → 0)</p>
           <div v-if="leaderboard.length === 0" class="empty-state">
             Henüz kayıtlı lig puanı yok. İlk oyunu tamamlayarak zirveye yerleşin!
           </div>
@@ -1053,10 +1059,10 @@ onBeforeUnmount(() => {
                 <tr>
                   <th>Sıra</th>
                   <th>Oyuncu</th>
-                  <th>Toplam Puan</th>
+                  <th>Lig Puanı</th>
                   <th>Oyun</th>
                   <th>Galibiyet</th>
-                  <th>En İyi Skor</th>
+                  <th>En İyi Oyun Skoru</th>
                 </tr>
               </thead>
               <tbody>
@@ -1436,11 +1442,15 @@ onBeforeUnmount(() => {
       <div class="modal-content" :class="{ 'wide-modal': gameState.phase === 'GAME_END' }">
         <template v-if="gameState.phase === 'GAME_END'">
           <h2>🏆 Oyun Sona Erdi — Final Skor Tablosu</h2>
-          <p v-if="leagueSavedNotice" class="pos saved-banner">✅ Skorlar Lig / Puan Durumu tablosuna kaydedildi!</p>
+          <p v-if="leagueSavedNotice" class="pos saved-banner">✅ Lig puanları Puan Durumu tablosuna kaydedildi!</p>
+          <p class="league-rule-note">Lig Kuralı: Tek (+) → <strong>+6</strong> · İki (+) → <strong>+3'er</strong> · Üç (+) → <strong>+2'şer</strong> Lig Puanı</p>
           <div class="standings-list">
             <div v-for="s in finalStandings" :key="`st-${s.seat}`" class="standing-row" :class="{ 'champion-row': s.rank === 1 }">
               <span>{{ rankMedal(s.rank) }} <strong>{{ s.name }}</strong></span>
-              <span class="gold-text">{{ s.score }} Puan</span>
+              <span class="standing-scores">
+                <span class="gold-text">{{ s.score }} Oyun Skoru</span>
+                <span class="league-pts-badge" :class="{ earned: s.leaguePoints > 0 }">{{ s.leaguePoints > 0 ? `+${s.leaguePoints}` : '0' }} Lig</span>
+              </span>
             </div>
           </div>
 
@@ -1501,11 +1511,12 @@ onBeforeUnmount(() => {
     <div v-if="showLeagueModal" class="modal">
       <div class="modal-content wide-modal">
         <h2>🏆 Lig / Puan Durumu Tablosu</h2>
+        <p class="league-rule-note">Tek kişi (+) → <strong>+6</strong> · İki kişi (+) → <strong>+3'er</strong> · Üç kişi (+) → <strong>+2'şer</strong> Lig Puanı (0 ve altı → 0)</p>
         <div v-if="leaderboard.length === 0" class="empty-state">Henüz kayıtlı lig puanı yok.</div>
         <div v-else class="table-scroll">
           <table class="data-table">
             <thead>
-              <tr><th>Sıra</th><th>Oyuncu</th><th>Toplam Puan</th><th>Oyun</th><th>Galibiyet</th><th>En İyi</th></tr>
+              <tr><th>Sıra</th><th>Oyuncu</th><th>Lig Puanı</th><th>Oyun</th><th>Galibiyet</th><th>En İyi Oyun Skoru</th></tr>
             </thead>
             <tbody>
               <tr v-for="entry in leaderboard" :key="`lm-${entry.name}`" :class="{ 'current-user-row': entry.name === playerName }">
@@ -1556,6 +1567,7 @@ onBeforeUnmount(() => {
           <li><strong>Koz Çıkma:</strong> Koz çıkmadan (çakılmadan) koz ile oyuna başlanamaz (elde yalnızca koz varsa başlanabilir). İlk koz çıktıktan sonra koz ile devam edilebilir.</li>
           <li><strong>Koz Yükseltme &amp; Çakma:</strong> Yerdeki kağıda koz çakıldıysa açılan rengi yükseltme zorunluluğu yoktur. Elde açılan renk yoksa koz çakmak zorunludur; yerde koz varsa üste çıkmak, geçemese bile koz atmak zorunludur.</li>
           <li><strong>Kupa Çıkma &amp; Canlı Takip:</strong> Kupa Almaz ve Rıfkı'da kupa çıkmadan kupa ile başlanamaz; kupa çıktıktan sonra kupa ile başlanabilir. Alınan kupalar, kalan kız/erkek ve Rıfkı durumu masada canlı görünür.</li>
+          <li><strong>Lig Puanlama Kuralı:</strong> Oyunu tek kişi (+) skorda bitirirse <strong>+6</strong>, 2 kişi (+) bitirirse her ikisine <strong>+3'er</strong>, 3 kişi (+) bitirirse üçüne <strong>+2'şer</strong> Lig Puanı verilir (0 ve eksi bitirenler 0 Lig Puanı alır).</li>
         </ul>
         <button @click="showRulesModal = false">Anladım</button>
       </div>

@@ -107,7 +107,34 @@ func (m *Manager) persistLocked() {
 	}
 }
 
-func (m *Manager) RecordGame(playerName string, score int, won bool) {
+// ComputeLeaguePoints distributes 6 league points among players finishing strictly positive (> 0).
+// 1 positive -> +6 | 2 positives -> +3 each | 3 positives -> +2 each | 4 positives -> +1 each | 0 -> 0.
+func ComputeLeaguePoints(scores [4]int) [4]int {
+	var awarded [4]int
+	posIdx := make([]int, 0, 4)
+	for i := 0; i < 4; i++ {
+		if scores[i] > 0 {
+			posIdx = append(posIdx, i)
+		}
+	}
+	perPlayer := 0
+	switch len(posIdx) {
+	case 1:
+		perPlayer = 6
+	case 2:
+		perPlayer = 3
+	case 3:
+		perPlayer = 2
+	case 4:
+		perPlayer = 1
+	}
+	for _, idx := range posIdx {
+		awarded[idx] = perPlayer
+	}
+	return awarded
+}
+
+func (m *Manager) RecordGame(playerName string, leaguePoints int, gameScore int, won bool) {
 	name := strings.TrimSpace(playerName)
 	if name == "" {
 		return
@@ -117,15 +144,13 @@ func (m *Manager) RecordGame(playerName string, score int, won bool) {
 	s, exists := m.stats[name]
 	if !exists {
 		s = &PlayerStats{
-			BestScore: score,
+			BestScore: gameScore,
 		}
 		m.stats[name] = s
-	} else if s.GamesPlayed == 0 && score > s.BestScore {
-		s.BestScore = score
-	} else if score > s.BestScore {
-		s.BestScore = score
+	} else if s.GamesPlayed == 0 || gameScore > s.BestScore {
+		s.BestScore = gameScore
 	}
-	s.Points += score
+	s.Points += leaguePoints
 	s.GamesPlayed++
 	if won {
 		s.Wins++
