@@ -21,6 +21,32 @@ export function getRoom(roomId) {
     return rooms.get(roomId) || null;
 }
 
+export function getPublicRooms() {
+    const list = [];
+    for (const room of rooms.values()) {
+        if (room.status === 'WAITING') {
+            list.push({
+                roomId: room.roomId,
+                playerCount: room.players.length,
+                totalDeals: room.totalDeals,
+                hostName: room.players[0]?.name || 'Oyuncu 1'
+            });
+        }
+    }
+    return list;
+}
+
+export function nextDeal(roomId) {
+    const room = rooms.get(roomId);
+    if (!room || !room.gameState) throw new Error('Oyun durumu bulunamadı.');
+    const gs = room.gameState;
+    if (gs.phase !== 'DEAL_END') {
+        throw new Error('Yeni ele geçmek için mevcut elin bitmesi gerekiyor.');
+    }
+    KingEngine.startNewDeal(gs);
+    return room;
+}
+
 export function createRoom(hostClientId, playerName = 'Oyuncu 1', totalDeals = 20) {
     const roomId = generateRoomCode();
     const room = {
@@ -154,17 +180,27 @@ export function getMaskedState(room, playerSeatIndex) {
     masked.table = masked.table ?? [];
     masked.currentContract = masked.currentContract ?? null;
     masked.trumpSuit = masked.trumpSuit ?? null;
+    masked.trumpBroken = !!masked.trumpBroken;
+    masked.heartsBroken = !!masked.heartsBroken;
+    masked.lastCompletedTrick = masked.lastCompletedTrick ?? null;
+    masked.lastAlert = masked.lastAlert ?? null;
     masked.scores = masked.scores ?? [0, 0, 0, 0];
     masked.tricksTaken = masked.tricksTaken ?? [0, 0, 0, 0];
     masked.history = masked.history ?? [];
     masked.playerChoices = masked.playerChoices ?? [];
     masked.currentDealStats = masked.currentDealStats ?? {
         heartsTaken: [0, 0, 0, 0],
+        heartsCardsTaken: [[], [], [], []],
         kingsAndJacksTaken: [0, 0, 0, 0],
+        kingsAndJacksCardsTaken: [[], [], [], []],
         queensTaken: [0, 0, 0, 0],
+        queensCardsTaken: [[], [], [], []],
         rifkiTakenBy: null,
         lastTwoTricksTakers: []
     };
+    masked.currentDealStats.heartsCardsTaken = masked.currentDealStats.heartsCardsTaken ?? [[], [], [], []];
+    masked.currentDealStats.kingsAndJacksCardsTaken = masked.currentDealStats.kingsAndJacksCardsTaken ?? [[], [], [], []];
+    masked.currentDealStats.queensCardsTaken = masked.currentDealStats.queensCardsTaken ?? [[], [], [], []];
 
     // Mask hands
     if (masked.hands) {
@@ -243,7 +279,10 @@ export function handlePlayCard(roomId, playerSeatIndex, cardIndex, cardObj) {
         throw new Error('Bu kartı oynamak kurallara aykırı!');
     }
 
-    KingEngine.playCard(gs, playerSeatIndex, cardIndex);
+    const res = KingEngine.playCard(gs, playerSeatIndex, targetCard);
+    if (!res.success) {
+        throw new Error(res.message || 'Bu kartı oynamak kurallara aykırı!');
+    }
     return room;
 }
 
@@ -277,9 +316,9 @@ export function processBotTurnsIfNeeded(room, broadcastCallback) {
                     const botContract = KingEngine.chooseBotContract(gs, activeSeat);
                     KingEngine.applyContract(gs, botContract);
                 } else if (gs.phase === 'PLAYING') {
-                    const botCardIndex = KingEngine.chooseBotCard(gs, activeSeat);
-                    if (botCardIndex !== -1) {
-                        KingEngine.playCard(gs, activeSeat, botCardIndex);
+                    const botCard = KingEngine.chooseBotCard(gs, activeSeat);
+                    if (botCard) {
+                        KingEngine.playCard(gs, activeSeat, botCard);
                     }
                 }
                 broadcastCallback(room);

@@ -92,6 +92,8 @@
                 <button onclick="getHint()">İpucu</button>
                 <button id="online-play-btn" onclick="openModal('online-modal')">Online</button>
                 <button onclick="openModal('scorecard-modal')">Puan</button>
+                <button id="btn-last-trick" onclick="openLastTrickModal()">Son Löve</button>
+                <button id="btn-quotas" onclick="openModal('quotas-modal')">Haklar</button>
                 <button onclick="openModal('rules-modal')">Kurallar</button>
                 <button onclick="openModal('new-game-modal')">Yeni Oyun</button>
                 <button id="color-deck-toggle" onclick="toggleColorDeck()">4-Renk</button>
@@ -100,11 +102,14 @@
             </nav>
         </header>
 
+        <div id="penalty-tracker" class="penalty-tracker" style="display:none;"></div>
+
         <div id="game-area">
             <div id="bot-north" class="player-area bot-panel">
                 <div class="bot-name">Bot Kuzey</div>
                 <div class="bot-info">Löve: <span id="north-tricks">0</span> | Puan: <span id="score-north">0</span></div>
                 <div class="bot-card-count" id="north-count">13 Kart</div>
+                <div class="taken-cards" id="north-taken-cards"></div>
             </div>
 
             <div id="table-center">
@@ -118,12 +123,14 @@
                 <div class="bot-name">Bot Batı</div>
                 <div class="bot-info">Löve: <span id="west-tricks">0</span> | Puan: <span id="score-west">0</span></div>
                 <div class="bot-card-count" id="west-count">13 Kart</div>
+                <div class="taken-cards" id="west-taken-cards"></div>
             </div>
 
             <div id="bot-east" class="player-area bot-panel">
                 <div class="bot-name">Bot Doğu</div>
                 <div class="bot-info">Löve: <span id="east-tricks">0</span> | Puan: <span id="score-east">0</span></div>
                 <div class="bot-card-count" id="east-count">13 Kart</div>
+                <div class="taken-cards" id="east-taken-cards"></div>
             </div>
         </div>
 
@@ -132,6 +139,7 @@
                 <span id="player-display-name">Siz (Oyuncu)</span>
                 <span>Löve: <span id="you-tricks">0</span> | Puan: <span id="score-you">0</span></span>
             </div>
+            <div class="taken-cards" id="you-taken-cards"></div>
             <div id="player-hand">
                 <!-- Oyuncu kartları -->
             </div>
@@ -228,11 +236,55 @@
             <h3>2. Kurallar ve Hamle Geçerliliği</h3>
             <ul>
                 <li><strong>Renk Takibi:</strong> Oyuncu, yerde açılan rengin kartı elinde varsa o renkten bir kart atmak zorundadır.</li>
-                <li><strong>Koz Oyunları:</strong> Koz kırılmadan koz ile başlanamaz. Yerdeki rengin en büyüğünü geçmek (üste çıkmak) veya elde renk yoksa koz çakmak zorundadır.</li>
+                <li><strong>Rıfkı Yeniden Dağıtım:</strong> Rıfkı seçildiğinde oyunculardan herhangi birinde yalnızca tek kupa olup o da As (♥A) veya Papaz (♥K) ise uyarı verilir ve kağıtlar yeniden dağıtılır.</li>
+                <li><strong>Koz Çıkma Kuralı:</strong> Koz çıkmadan (çakılmadan) koz ile oyuna başlanamaz (elde yalnızca koz kaldıysa başlanabilir). İlk koz çıktıktan sonra koz ile oyuna başlanabilir.</li>
+                <li><strong>Koz Oyununda Yükseltme ve Çakma:</strong> Yerdeki açılan renkten kart varsa yükseltmek gerekir; ancak yerdeki kağıda koz çakıldıysa açılan rengi yükseltme zorunluluğu yoktur. Elde açılan renk yoksa koz çakmak zorunludur; yerde koz varsa üste çıkmak, eldeki kozlar yerdeki kozu geçemiyorsa bile yine koz atmak zorunludur.</li>
+                <li><strong>Kupa Çıkma ve Takip:</strong> Kupa Almaz ve Rıfkı oyunlarında kupa çıkmadan kupa ile başlanamaz; kupa çıktıktan sonra kupa ile devam edilebilir. Kupa Almaz oyununda hangi oyuncunun hangi kupa kartlarını aldığı oyun devam ederken canlı olarak görüntülenir.</li>
             </ul>
             <div style="text-align: center; margin-top: 20px;">
                 <button onclick="closeModal('rules-modal')">Anladım</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Rıfkı Yeniden Dağıtım Uyarı Modalı -->
+    <div id="rifki-redeal-modal" class="modal" style="display:none;">
+        <div class="modal-content" style="border-color: #ff6b6b;">
+            <h2 style="color: #ff6b6b;">⚠️ Rıfkı İptal — Yeniden Dağıtım</h2>
+            <p id="rifki-redeal-message" style="margin: 16px 0; line-height: 1.5; font-size: 1rem;"></p>
+            <button id="rifki-redeal-confirm-btn" onclick="acknowledgeRifkiRedeal()">Tamam, Devam Et</button>
+        </div>
+    </div>
+
+    <!-- Son Löve Modalı -->
+    <div id="last-trick-modal" class="modal" style="display:none;">
+        <div class="modal-content" style="max-width: 480px;">
+            <h2 id="last-trick-title">Son Löve</h2>
+            <div id="last-trick-winner" style="margin-bottom: 10px; font-weight: bold; color: gold;"></div>
+            <div id="last-trick-board" class="last-trick-board"></div>
+            <button onclick="closeModal('last-trick-modal')" style="margin-top: 15px;">Kapat</button>
+        </div>
+    </div>
+
+    <!-- Kontrat Hak Tablosu Modalı -->
+    <div id="quotas-modal" class="modal" style="display:none;">
+        <div class="modal-content" style="max-width: 700px;">
+            <h2>Kontrat Hak Tablosu</h2>
+            <div id="global-quotas-bar" class="global-quotas-bar"></div>
+            <div style="overflow-x: auto; margin: 14px 0;">
+                <table id="quotas-table" style="width:100%; color:white; border-collapse: collapse; text-align: center; font-size: 0.88rem;">
+                    <thead>
+                        <tr style="border-bottom: 2px solid gold;">
+                            <th style="padding:8px;">Oyuncu</th>
+                            <th style="padding:8px;">Kalan Ceza</th>
+                            <th style="padding:8px;">Kalan Koz</th>
+                            <th style="padding:8px;">Seçilen Kontratlar</th>
+                        </tr>
+                    </thead>
+                    <tbody id="quotas-table-body"></tbody>
+                </table>
+            </div>
+            <button onclick="closeModal('quotas-modal')">Kapat</button>
         </div>
     </div>
 

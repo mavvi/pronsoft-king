@@ -7,7 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"strings"
+	"strconv"
 	"sync"
 	"time"
 
@@ -39,7 +39,7 @@ func main() {
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"status":"ok","engine":"go-authoritative","timestamp":` + string(time.Now().Unix()) + `}`))
+		w.Write([]byte(`{"status":"ok","engine":"go-authoritative","timestamp":` + strconv.FormatInt(time.Now().Unix(), 10) + `}`))
 	})
 
 	mux.HandleFunc("/ws", handleWebSocket)
@@ -218,12 +218,7 @@ func handleClientMessage(client *Client, rawMsg string) {
 		roomsMu.Unlock()
 		if room != nil {
 			room.Mutex.Lock()
-			room.State.ActiveContract = data.Contract
-			if strings.HasPrefix(data.Contract, "KOZ_") {
-				room.State.TrumpSuit = strings.TrimPrefix(data.Contract, "KOZ_")
-			}
-			room.State.Phase = "playing"
-			room.State.Message = "Oyun başladı! İlk löve oynanıyor."
+			engine.ApplyContract(&room.State, data.Contract)
 			room.Mutex.Unlock()
 			sendRoomState(room)
 		}

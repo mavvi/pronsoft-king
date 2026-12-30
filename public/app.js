@@ -6,6 +6,10 @@ let soundEnabled = true;
 let botDelay = 450; // ms
 let showingCompletedTrick = false;
 let gameGeneration = 0;
+let lastDisplayedTrickId = null;
+let lastShownAlertId = null;
+let pendingRifkiRedealCallback = null;
+let onlineTrickTimer = null;
 let currentPlayerName = "Siz";
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
@@ -76,6 +80,41 @@ function suitToSymbol(suit) {
         default: return '';
     }
 }
+
+function suitToName(suit) {
+    switch(suit) {
+        case 'S': return 'Maça';
+        case 'H': return 'Kupa';
+        case 'D': return 'Karo';
+        case 'C': return 'Sinek';
+        default: return '';
+    }
+}
+
+function getActivePlayerIndex() {
+    if (!gameState) return 0;
+    return (typeof gameState.currentPlayer === 'number') ? gameState.currentPlayer : gameState.currentTurn;
+}
+
+function getMySeatIndex() {
+    return isOnlineMode ? onlinePlayerSeat : 0;
+}
+
+function showRifkiRedealWarning(alertObj, onContinue) {
+    if (!alertObj) return;
+    showToast(alertObj.message, false);
+    const msgEl = document.getElementById('rifki-redeal-message');
+    if (msgEl) msgEl.innerText = alertObj.message;
+    pendingRifkiRedealCallback = typeof onContinue === 'function' ? onContinue : null;
+    openModal('rifki-redeal-modal');
+}
+
+window.acknowledgeRifkiRedeal = function() {
+    closeModal('rifki-redeal-modal');
+    const cb = pendingRifkiRedealCallback;
+    pendingRifkiRedealCallback = null;
+    if (cb) cb();
+};
 
 // ==========================================
 // EKRAN GEÇİŞLERİ (#auth-screen, #lobby-screen, #king-table)
@@ -180,8 +219,16 @@ window.startSingleGameMode = function(totalDeals = 20) {
 window.startNewGame = function(totalDeals = 20) {
     gameGeneration++;
     showingCompletedTrick = false;
+    lastDisplayedTrickId = null;
+    lastShownAlertId = null;
+    pendingRifkiRedealCallback = null;
+    if (onlineTrickTimer) {
+        clearTimeout(onlineTrickTimer);
+        onlineTrickTimer = null;
+    }
     closeModal('new-game-modal');
     closeModal('summary-modal');
+    closeModal('rifki-redeal-modal');
     gameState = KingEngine.createInitialGameState(totalDeals);
     
     // Oyuncu adını gameState içine kaydet
@@ -212,16 +259,17 @@ function updateContractModalInfo() {
     const handPreview = document.getElementById('contract-hand-preview');
     if (!gameState) return;
 
-    const pChoice = gameState.playerChoices[0];
-    if (quotaTracker) {
+    const mySeat = getMySeatIndex();
+    const pChoice = gameState.playerChoices[mySeat] || gameState.playerChoices[0];
+    if (quotaTracker && pChoice) {
         quotaTracker.innerText = `Kalan Haklarınız — Ceza: ${pChoice.penaltiesRemaining}, Koz: ${pChoice.trumpsRemaining}`;
     }
     if (recommendation) {
-        const recCode = KingEngine.recommendContract(gameState, 0);
+        const recCode = KingEngine.recommendContract(gameState, mySeat);
         recommendation.innerText = `Öneri: ${KingEngine.CONTRACT_NAMES[recCode] || recCode}`;
     }
 
-    const avail = KingEngine.getAvailableContracts(gameState, 0);
+    const avail = KingEngine.getAvailableContracts(gameState, mySeat);
     const allContractCodes = [
         'EL_ALMAZ', 'KUPA_ALMAZ', 'ERKEK_ALMAZ', 'KIZ_ALMAZ', 'RIFKI', 'SON_IKI',
         'KOZ_SPADE', 'KOZ_HEART', 'KOZ_DIAMOND', 'KOZ_CLUB'
@@ -237,8 +285,8 @@ function updateContractModalInfo() {
         }
     });
 
-    if (handPreview && gameState.hands && gameState.hands[0]) {
-        const hand = gameState.hands[0];
+    if (handPreview && gameState.hands && gameState.hands[mySeat]) {
+        const hand = gameState.hands[mySeat];
         const suits = { S: [], H: [], D: [], C: [] };
         hand.forEach(c => {
             if (suits[c.suit]) suits[c.suit].push(c);
@@ -262,12 +310,29 @@ function updateContractModalInfo() {
 
 window.selectContract = function(contractCode) {
     if (!gameState) return;
+    if (isOnlineMode) {
+        closeModal('contract-modal');
+        sendWsMessage('SELECT_CONTRACT', { roomId: onlineRoomCode, contract: contractCode });
+        return;
+    }
+
     const success = KingEngine.applyContract(gameState, contractCode);
     if (!success) {
         showToast("Geçersiz kontrat seçimi!");
         return;
     }
+
     closeModal('contract-modal');
+
+    if (gameState.lastAlert && gameState.lastAlert.type === 'RIFKI_REDEAL' && gameState.phase === 'CONTRACT_SELECTION') {
+        renderGame();
+        showRifkiRedealWarning(gameState.lastAlert, () => {
+            openModal('contract-modal');
+            updateContractModalInfo();
+        });
+        return;
+    }
+
     showToast(`Kontrat seçildi: ${KingEngine.CONTRACT_NAMES[contractCode] || contractCode}`, true);
     renderGame();
     checkBotTurn();
@@ -279,6 +344,14 @@ function runBotContractSelection() {
     const botIdx = gameState.selectorIndex;
     const chosenContract = KingEngine.chooseBotContract(gameState, botIdx);
     KingEngine.applyContract(gameState, chosenContract);
+
+    if (gameState.lastAlert && gameState.lastAlert.type === 'RIFKI_REDEAL' && gameState.phase === 'CONTRACT_SELECTION') {
+        renderGame();
+        showRifkiRedealWarning(gameState.lastAlert, () => {
+            setTimeout(runBotContractSelection, botDelay);
+        });
+        return;
+    }
     
     showToast(`${gameState.players[botIdx]} kontrat seçti: ${KingEngine.CONTRACT_NAMES[chosenContract] || chosenContract}`);
     renderGame();
@@ -295,56 +368,218 @@ function runBotContractSelection() {
     }
 }
 
+function formatMiniCardChip(card) {
+    const isRed = (card.suit === 'H' || card.suit === 'D');
+    const sym = suitToSymbol(card.suit);
+    const rStr = rankToString(card.rank);
+    return `<span class="mini-card-chip ${isRed ? 'red' : 'black'}" data-suit="${card.suit}">${sym}${rStr}</span>`;
+}
+
+function renderPenaltyCardsUI(mySeat, seatMap) {
+    const tracker = document.getElementById('penalty-tracker');
+    const takenIds = ['you-taken-cards', 'west-taken-cards', 'north-taken-cards', 'east-taken-cards'];
+    const clearAllTaken = () => {
+        takenIds.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.innerHTML = '';
+        });
+    };
+
+    if (!gameState || !gameState.currentDealStats) {
+        if (tracker) tracker.style.display = 'none';
+        clearAllTaken();
+        return;
+    }
+
+    const contract = gameState.currentContract;
+    const stats = gameState.currentDealStats;
+    const players = gameState.players || ['Siz', 'Bot Batı', 'Bot Kuzey', 'Bot Doğu'];
+
+    // Rıfkı için özel canlı takip
+    if (contract === 'RIFKI') {
+        clearAllTaken();
+        const rifkiTakenBy = stats.rifkiTakenBy;
+        const hasRifki = typeof rifkiTakenBy === 'number';
+        if (hasRifki) {
+            const seatToEl = {
+                [seatMap.south]: 'you-taken-cards',
+                [seatMap.west]: 'west-taken-cards',
+                [seatMap.north]: 'north-taken-cards',
+                [seatMap.east]: 'east-taken-cards'
+            };
+            const el = document.getElementById(seatToEl[rifkiTakenBy]);
+            if (el) el.innerHTML = formatMiniCardChip({ suit: 'H', rank: 13 });
+        }
+        if (tracker) {
+            const statusHtml = hasRifki
+                ? `<span class="remaining-cards-group"><span class="remaining-cards-label">Alındı:</span> <strong>${escapeHtml(players[rifkiTakenBy] || ('Oyuncu ' + (rifkiTakenBy + 1)))}</strong> ${formatMiniCardChip({ suit: 'H', rank: 13 })}</span>`
+                : `<span class="remaining-cards-group"><span class="remaining-cards-label">Kalan:</span> ${formatMiniCardChip({ suit: 'H', rank: 13 })} <span style="color:#eee;">Henüz çıkmadı</span></span>`;
+            tracker.innerHTML = `<span class="penalty-tracker-title">Rıfkı Takibi (♥K)</span><div class="penalty-tracker-players">${statusHtml}</div>`;
+            tracker.style.display = 'flex';
+        }
+        return;
+    }
+
+    let label = null;
+    let totalExpected = 0;
+    let cardsBySeat = null;
+    let expectedCards = null;
+    let remainingLabel = null;
+
+    if (contract === 'KUPA_ALMAZ') {
+        label = 'Alınan Kupalar';
+        totalExpected = 13;
+        cardsBySeat = stats.heartsCardsTaken || [[], [], [], []];
+    } else if (contract === 'KIZ_ALMAZ') {
+        label = 'Alınan Kızlar';
+        totalExpected = 4;
+        cardsBySeat = stats.queensCardsTaken || [[], [], [], []];
+        expectedCards = ['S', 'H', 'D', 'C'].map(s => ({ suit: s, rank: 12 }));
+        remainingLabel = 'Kalan Kızlar';
+    } else if (contract === 'ERKEK_ALMAZ') {
+        label = 'Alınan Erkekler (K/J)';
+        totalExpected = 8;
+        cardsBySeat = stats.kingsAndJacksCardsTaken || [[], [], [], []];
+        expectedCards = ['S', 'H', 'D', 'C'].flatMap(s => [{ suit: s, rank: 13 }, { suit: s, rank: 11 }]);
+        remainingLabel = 'Kalan Erkekler';
+    }
+
+    if (!label || !cardsBySeat) {
+        if (tracker) tracker.style.display = 'none';
+        clearAllTaken();
+        return;
+    }
+
+    const seatElMap = [
+        { seat: seatMap.south, elId: 'you-taken-cards' },
+        { seat: seatMap.west, elId: 'west-taken-cards' },
+        { seat: seatMap.north, elId: 'north-taken-cards' },
+        { seat: seatMap.east, elId: 'east-taken-cards' }
+    ];
+
+    seatElMap.forEach(({ seat, elId }) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        const cards = cardsBySeat[seat] || [];
+        el.innerHTML = cards.length > 0 ? cards.map(formatMiniCardChip).join('') : '';
+    });
+
+    if (tracker) {
+        const allTaken = cardsBySeat.flatMap(arr => arr || []);
+        const totalTaken = allTaken.length;
+        const remaining = Math.max(0, totalExpected - totalTaken);
+        let remainingHtml = '';
+        if (expectedCards && remainingLabel) {
+            const takenSet = new Set(allTaken.map(c => `${c.suit}-${c.rank}`));
+            const leftCards = expectedCards.filter(c => !takenSet.has(`${c.suit}-${c.rank}`));
+            const chips = leftCards.length > 0 ? leftCards.map(formatMiniCardChip).join('') : '<span style="color:#51cf66;">Hepsi çıktı</span>';
+            remainingHtml = `<span class="remaining-cards-group"><span class="remaining-cards-label">${remainingLabel}:</span> ${chips}</span>`;
+        }
+        let groupsHtml = '';
+        for (let i = 0; i < 4; i++) {
+            const seatIdx = (mySeat + i) % 4;
+            const cards = cardsBySeat[seatIdx] || [];
+            const name = escapeHtml(players[seatIdx] || `Oyuncu ${seatIdx + 1}`);
+            const chips = cards.length > 0 ? cards.map(formatMiniCardChip).join('') : '<span style="color:#888;">-</span>';
+            groupsHtml += `<span class="penalty-player-group"><span class="penalty-player-name">${name}:</span> ${chips}</span>`;
+        }
+        tracker.innerHTML = `<span class="penalty-tracker-title">${label} (${totalTaken}/${totalExpected} — Kalan: ${remaining})</span><div class="penalty-tracker-players">${remainingHtml}${groupsHtml}</div>`;
+        tracker.style.display = 'flex';
+    }
+}
+
 function renderGame() {
     if (!gameState) return;
 
     const currentDealNum = gameState.dealNumber || gameState.currentDeal || 1;
     const totalDealsNum = gameState.totalDeals || 20;
+    const mySeat = getMySeatIndex();
+    const seatMap = {
+        south: mySeat,
+        west: (mySeat + 1) % 4,
+        north: (mySeat + 2) % 4,
+        east: (mySeat + 3) % 4
+    };
 
     // Üst durum çubuğu
     document.getElementById('status-deal').innerText = `El: ${currentDealNum}/${totalDealsNum}`;
-    document.getElementById('status-contract').innerText = `Kontrat: ${gameState.currentContract ? (KingEngine.CONTRACT_NAMES[gameState.currentContract] || gameState.currentContract) : 'Seçiliyor'}`;
-    
-    let trumpText = '-';
-    if (gameState.currentContract && gameState.currentContract.startsWith('KOZ_')) {
-        const suitChar = gameState.currentContract.split('_')[1];
-        trumpText = suitToSymbol(suitChar === 'SPADE' ? 'S' : suitChar === 'HEART' ? 'H' : suitChar === 'DIAMOND' ? 'D' : 'C');
+    let contractLabel = 'Seçiliyor';
+    if (gameState.currentContract === 'KOZ' && gameState.trumpSuit) {
+        contractLabel = `${suitToName(gameState.trumpSuit)} Koz`;
+    } else if (gameState.currentContract) {
+        contractLabel = KingEngine.CONTRACT_NAMES[gameState.currentContract] || gameState.currentContract;
     }
-    document.getElementById('status-trump').innerText = `Koz: ${trumpText}`;
+    document.getElementById('status-contract').innerText = `Kontrat: ${contractLabel}`;
+
+    let trumpText = 'Koz: -';
+    if (gameState.currentContract === 'KOZ' && gameState.trumpSuit) {
+        trumpText = `Koz: ${suitToSymbol(gameState.trumpSuit)} ${suitToName(gameState.trumpSuit)} (${gameState.trumpBroken ? 'Çıktı' : 'Çıkmadı'})`;
+    } else if (gameState.currentContract === 'KUPA_ALMAZ' || gameState.currentContract === 'RIFKI') {
+        trumpText = `Kupa: ${gameState.heartsBroken ? 'Çıktı' : 'Çıkmadı'}`;
+    }
+    document.getElementById('status-trump').innerText = trumpText;
 
     const turnNames = gameState.players || ['Siz', 'Bot Batı', 'Bot Kuzey', 'Bot Doğu'];
-    const activeTurnIdx = (typeof gameState.currentPlayer === 'number') ? gameState.currentPlayer : (typeof gameState.currentTurn === 'number' ? gameState.currentTurn : 0);
+    const activeTurnIdx = getActivePlayerIndex();
     const activePlayerName = turnNames[activeTurnIdx] || turnNames[0] || '-';
     document.getElementById('status-turn').innerText = `Sıra: ${activePlayerName}`;
 
+    // Oyuncu adlarını koltuklara göre güncelle
+    const displayNameEl = document.getElementById('player-display-name');
+    if (displayNameEl) displayNameEl.innerText = `${turnNames[seatMap.south] || currentPlayerName} (Siz)`;
+    const westNameEl = document.querySelector('#bot-west .bot-name');
+    if (westNameEl) westNameEl.innerText = turnNames[seatMap.west] || 'Bot Batı';
+    const northNameEl = document.querySelector('#bot-north .bot-name');
+    if (northNameEl) northNameEl.innerText = turnNames[seatMap.north] || 'Bot Kuzey';
+    const eastNameEl = document.querySelector('#bot-east .bot-name');
+    if (eastNameEl) eastNameEl.innerText = turnNames[seatMap.east] || 'Bot Doğu';
+
+    // Aktif sıra vurgusu
+    const panelIds = [
+        { id: 'player-section', seat: seatMap.south },
+        { id: 'bot-west', seat: seatMap.west },
+        { id: 'bot-north', seat: seatMap.north },
+        { id: 'bot-east', seat: seatMap.east }
+    ];
+    panelIds.forEach(({ id, seat }) => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.classList.toggle('active-turn', gameState.phase === 'PLAYING' && !showingCompletedTrick && activeTurnIdx === seat);
+        }
+    });
+
     // Puanlar ve Löveler
     const scores = gameState.scores || [0, 0, 0, 0];
-    document.getElementById('score-you').innerText = scores[0];
-    document.getElementById('score-west').innerText = scores[1];
-    document.getElementById('score-north').innerText = scores[2];
-    document.getElementById('score-east').innerText = scores[3];
+    document.getElementById('score-you').innerText = scores[seatMap.south];
+    document.getElementById('score-west').innerText = scores[seatMap.west];
+    document.getElementById('score-north').innerText = scores[seatMap.north];
+    document.getElementById('score-east').innerText = scores[seatMap.east];
 
     const currentDealStats = gameState.currentDealStats || { tricksTaken: [0, 0, 0, 0], heartsTaken: [0, 0, 0, 0], kingsAndJacksTaken: [0, 0, 0, 0], queensTaken: [0, 0, 0, 0], rifkiTakenBy: null, lastTwoTricksTakers: [] };
     const tricksTaken = gameState.tricksTaken || currentDealStats.tricksTaken || [0, 0, 0, 0];
-    document.getElementById('you-tricks').innerText = tricksTaken[0];
-    document.getElementById('west-tricks').innerText = tricksTaken[1];
-    document.getElementById('north-tricks').innerText = tricksTaken[2];
-    document.getElementById('east-tricks').innerText = tricksTaken[3];
+    document.getElementById('you-tricks').innerText = tricksTaken[seatMap.south];
+    document.getElementById('west-tricks').innerText = tricksTaken[seatMap.west];
+    document.getElementById('north-tricks').innerText = tricksTaken[seatMap.north];
+    document.getElementById('east-tricks').innerText = tricksTaken[seatMap.east];
 
     // Bot el kart sayıları
     const hands = gameState.hands || [[], [], [], []];
-    document.getElementById('west-count').innerText = `${(hands[1] || []).length} Kart`;
-    document.getElementById('north-count').innerText = `${(hands[2] || []).length} Kart`;
-    document.getElementById('east-count').innerText = `${(hands[3] || []).length} Kart`;
+    document.getElementById('west-count').innerText = `${(hands[seatMap.west] || []).length} Kart`;
+    document.getElementById('north-count').innerText = `${(hands[seatMap.north] || []).length} Kart`;
+    document.getElementById('east-count').innerText = `${(hands[seatMap.east] || []).length} Kart`;
+
+    // Canlı ceza kartları (Kupa Almaz / Kız Almaz / Erkek Almaz)
+    renderPenaltyCardsUI(mySeat, seatMap);
 
     // Oyuncu eli
     const handContainer = document.getElementById('player-hand');
     handContainer.innerHTML = '';
     
-    const playerHand = hands[0] || [];
-    const legalMoves = (gameState.phase === 'PLAYING' && activeTurnIdx === 0) ? KingEngine.getLegalMoves(gameState, 0) : [];
+    const playerHand = hands[mySeat] || [];
+    const legalMoves = (gameState.phase === 'PLAYING' && activeTurnIdx === mySeat && !showingCompletedTrick) ? KingEngine.getLegalMoves(gameState, mySeat) : [];
 
     playerHand.forEach((card) => {
+        if (!card || card.hidden) return;
         const cardEl = document.createElement('div');
         const isRed = (card.suit === 'H' || card.suit === 'D');
         cardEl.className = `card ${isRed ? 'red' : 'black'}`;
@@ -352,9 +587,7 @@ function renderGame() {
         cardEl.dataset.rank = card.rank;
 
         const isLegal = legalMoves.some(m => m.suit === card.suit && m.rank === card.rank);
-        const mySeat = isOnlineMode ? onlinePlayerSeat : 0;
-        const turnCheckVal = (typeof gameState.currentPlayer === 'number') ? gameState.currentPlayer : gameState.currentTurn;
-        const isMyTurn = (gameState.phase === 'PLAYING' && turnCheckVal === mySeat && !showingCompletedTrick);
+        const isMyTurn = (gameState.phase === 'PLAYING' && activeTurnIdx === mySeat && !showingCompletedTrick);
 
         if (isMyTurn) {
             if (isLegal) {
@@ -362,7 +595,7 @@ function renderGame() {
                 cardEl.onclick = () => playHumanCard(card);
             } else {
                 cardEl.classList.add('illegal');
-                cardEl.onclick = () => showToast("Bu kartı bu elde oynayamazsınız (kural ihlali).");
+                cardEl.onclick = () => showToast(KingEngine.explainIllegalMove(gameState, mySeat, card) || "Bu kartı bu elde oynayamazsınız (kural ihlali).");
             }
         }
 
@@ -376,35 +609,52 @@ function renderGame() {
         handContainer.appendChild(cardEl);
     });
 
-    // Masa löve alanı (Trick Area)
+    // Masa löve alanı (Trick Area) — Son oyuncunun attığı kart dahil tüm 4 kartı göster
     const trickArea = document.getElementById('trick-area');
     trickArea.innerHTML = '';
 
-    if (gameState.table) {
-        gameState.table.forEach(entry => {
-            const card = entry.card;
-            const isRed = (card.suit === 'H' || card.suit === 'D');
-            const trickCardEl = document.createElement('div');
-            trickCardEl.className = `trick-card ${isRed ? 'red' : 'black'}`;
+    const cardsToShow = (showingCompletedTrick && gameState.lastCompletedTrick && Array.isArray(gameState.lastCompletedTrick.cards))
+        ? gameState.lastCompletedTrick.cards
+        : (gameState.table || []);
 
-            // Pozisyon ataması (0: Siz, 1: Batı, 2: Kuzey, 3: Doğu)
-            const diff = (entry.playerIndex - 0 + 4) % 4;
-            let posClass = 'pos-south';
-            if (diff === 1) posClass = 'pos-west';
-            else if (diff === 2) posClass = 'pos-north';
-            else if (diff === 3) posClass = 'pos-east';
+    cardsToShow.forEach(entry => {
+        const card = entry.card;
+        if (!card) return;
+        const isRed = (card.suit === 'H' || card.suit === 'D');
+        const trickCardEl = document.createElement('div');
+        trickCardEl.className = `trick-card ${isRed ? 'red' : 'black'}`;
+        trickCardEl.dataset.suit = card.suit;
 
-            trickCardEl.classList.add(posClass);
+        const diff = (entry.playerIndex - mySeat + 4) % 4;
+        let posClass = 'pos-south';
+        if (diff === 1) posClass = 'pos-west';
+        else if (diff === 2) posClass = 'pos-north';
+        else if (diff === 3) posClass = 'pos-east';
 
-            const sym = suitToSymbol(card.suit);
-            const rStr = rankToString(card.rank);
-            trickCardEl.innerHTML = `
-                <div style="font-size:0.75rem;">${rStr}${sym}</div>
-                <div style="font-size:1.2rem; text-align:center;">${sym}</div>
-                <div style="font-size:0.75rem; text-align:right; transform:rotate(180deg);">${rStr}${sym}</div>
-            `;
-            trickArea.appendChild(trickCardEl);
-        });
+        trickCardEl.classList.add(posClass);
+        if (showingCompletedTrick && gameState.lastCompletedTrick && entry.playerIndex === gameState.lastCompletedTrick.winnerIndex) {
+            trickCardEl.classList.add('trick-winner');
+        }
+
+        const sym = suitToSymbol(card.suit);
+        const rStr = rankToString(card.rank);
+        trickCardEl.innerHTML = `
+            <div style="font-size:0.75rem;">${rStr}${sym}</div>
+            <div style="font-size:1.2rem; text-align:center;">${sym}</div>
+            <div style="font-size:0.75rem; text-align:right; transform:rotate(180deg);">${rStr}${sym}</div>
+        `;
+        trickArea.appendChild(trickCardEl);
+    });
+
+    const actionBanner = document.getElementById('action-banner');
+    if (actionBanner) {
+        if (showingCompletedTrick && gameState.lastCompletedTrick) {
+            const wName = turnNames[gameState.lastCompletedTrick.winnerIndex] || `Oyuncu ${gameState.lastCompletedTrick.winnerIndex + 1}`;
+            actionBanner.innerText = `🏆 Kazanan: ${wName}`;
+            actionBanner.style.display = 'block';
+        } else {
+            actionBanner.style.display = 'none';
+        }
     }
 }
 
@@ -433,7 +683,7 @@ function playHumanCard(card) {
 
     renderGame();
 
-    if (gameState.table.length === 0) {
+    if (gameState.table.length === 0 && gameState.lastCompletedTrick) {
         showingCompletedTrick = true;
         renderGame();
         handleTrickEnd();
@@ -444,24 +694,27 @@ function playHumanCard(card) {
 
 function checkBotTurn() {
     if (!gameState || gameState.phase !== 'PLAYING' || showingCompletedTrick) return;
-    if (gameState.currentTurn === 0) return;
+    const activeIdx = getActivePlayerIndex();
+    if (activeIdx === 0) return;
 
-    const botIdx = gameState.currentTurn;
+    const botIdx = activeIdx;
+    const gen = gameGeneration;
     setTimeout(() => {
-        if (!gameState || gameState.phase !== 'PLAYING' || gameState.currentTurn !== botIdx) return;
+        if (gen !== gameGeneration) return;
+        if (!gameState || gameState.phase !== 'PLAYING' || showingCompletedTrick || getActivePlayerIndex() !== botIdx) return;
 
         const chosenCard = KingEngine.chooseBotCard(gameState, botIdx);
 
         if (chosenCard) {
             playSound('card');
             KingEngine.playCard(gameState, botIdx, chosenCard);
-            renderGame();
 
-            if (gameState.table.length === 0) {
+            if (gameState.table.length === 0 && gameState.lastCompletedTrick) {
                 showingCompletedTrick = true;
                 renderGame();
                 handleTrickEnd();
             } else {
+                renderGame();
                 checkBotTurn();
             }
         }
@@ -470,7 +723,7 @@ function checkBotTurn() {
 
 function handleTrickEnd() {
     playSound('trick');
-    const displayDuration = botDelay === 200 ? 200 : 650;
+    const displayDuration = botDelay === 200 ? 550 : 1200;
     const gen = gameGeneration;
 
     setTimeout(() => {
@@ -527,6 +780,15 @@ function openGameEndSummary() {
 
 window.nextDealOrRestart = function() {
     closeModal('summary-modal');
+    if (isOnlineMode) {
+        if (gameState && gameState.phase === 'GAME_END') {
+            showScreen('lobby-screen');
+            return;
+        }
+        sendWsMessage('NEXT_DEAL', { roomId: onlineRoomCode });
+        return;
+    }
+
     if (gameState.phase === 'GAME_END') {
         showScreen('lobby-screen');
         return;
@@ -545,10 +807,111 @@ window.nextDealOrRestart = function() {
 
 function updateScoreTableModal() {
     if (!gameState) return;
-    document.getElementById('table-score-you').innerText = gameState.scores[0];
-    document.getElementById('table-score-west').innerText = gameState.scores[1];
-    document.getElementById('table-score-north').innerText = gameState.scores[2];
-    document.getElementById('table-score-east').innerText = gameState.scores[3];
+    const players = gameState.players || ['Siz', 'Bot Batı', 'Bot Kuzey', 'Bot Doğu'];
+    const scoreIds = ['table-score-you', 'table-score-west', 'table-score-north', 'table-score-east'];
+    scoreIds.forEach((id, idx) => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.innerText = gameState.scores[idx];
+            const nameCell = el.previousElementSibling;
+            if (nameCell) nameCell.innerText = players[idx] || nameCell.innerText;
+        }
+    });
+
+    const historyLog = document.getElementById('deal-history-log');
+    if (historyLog) {
+        if (!gameState.history || gameState.history.length === 0) {
+            historyLog.innerHTML = '<strong>El Geçmişi:</strong> Henüz tamamlanan el yok.';
+        } else {
+            let html = '<strong>El Geçmişi:</strong><div style="margin-top:6px;">';
+            gameState.history.forEach(h => {
+                const cName = KingEngine.CONTRACT_NAMES[h.contract] || h.contract;
+                const scoreSummary = h.scores.map((s, idx) => `${escapeHtml(players[idx] || ('O' + (idx + 1)))}: ${s > 0 ? '+' : ''}${s}`).join(' | ');
+                html += `<div style="padding:2px 0; border-bottom:1px solid rgba(255,215,0,0.12);">${h.dealNumber}. El — <strong>${cName}</strong> (${scoreSummary})</div>`;
+            });
+            html += '</div>';
+            historyLog.innerHTML = html;
+        }
+    }
+}
+
+window.openLastTrickModal = function() {
+    if (!gameState || !gameState.lastCompletedTrick || !Array.isArray(gameState.lastCompletedTrick.cards) || gameState.lastCompletedTrick.cards.length === 0) {
+        showToast("Henüz tamamlanan löve yok.");
+        return;
+    }
+    const lt = gameState.lastCompletedTrick;
+    const players = gameState.players || ['Siz', 'Bot Batı', 'Bot Kuzey', 'Bot Doğu'];
+    const mySeat = getMySeatIndex();
+
+    const titleEl = document.getElementById('last-trick-title');
+    if (titleEl) titleEl.innerText = `${lt.trickNumber}. Löve Özeti`;
+
+    const winnerEl = document.getElementById('last-trick-winner');
+    if (winnerEl) winnerEl.innerText = `🏆 Kazanan: ${players[lt.winnerIndex] || ('Oyuncu ' + (lt.winnerIndex + 1))}`;
+
+    const board = document.getElementById('last-trick-board');
+    if (board) {
+        board.innerHTML = '';
+        lt.cards.forEach(entry => {
+            const card = entry.card;
+            if (!card) return;
+            const isRed = (card.suit === 'H' || card.suit === 'D');
+            const diff = (entry.playerIndex - mySeat + 4) % 4;
+            let posClass = 'pos-south';
+            if (diff === 1) posClass = 'pos-west';
+            else if (diff === 2) posClass = 'pos-north';
+            else if (diff === 3) posClass = 'pos-east';
+
+            const el = document.createElement('div');
+            el.className = `trick-card ${isRed ? 'red' : 'black'} ${posClass}${entry.playerIndex === lt.winnerIndex ? ' trick-winner' : ''}`;
+            el.dataset.suit = card.suit;
+            const sym = suitToSymbol(card.suit);
+            const rStr = rankToString(card.rank);
+            const ownerName = escapeHtml(players[entry.playerIndex] || `O${entry.playerIndex + 1}`);
+            el.innerHTML = `
+                <div style="font-size:0.85rem; font-weight:bold;">${rStr}${sym}</div>
+                <div style="font-size:1.3rem;">${sym}</div>
+                <div class="trick-card-owner" title="${ownerName}">${ownerName}</div>
+            `;
+            board.appendChild(el);
+        });
+    }
+
+    openModal('last-trick-modal');
+};
+
+function updateQuotasModal() {
+    if (!gameState) return;
+    const globalBar = document.getElementById('global-quotas-bar');
+    const tbody = document.getElementById('quotas-table-body');
+    const quotas = gameState.contractQuotas || {};
+    const quotaKeys = ['EL_ALMAZ', 'KUPA_ALMAZ', 'ERKEK_ALMAZ', 'KIZ_ALMAZ', 'RIFKI', 'SON_IKI', 'KOZ'];
+
+    if (globalBar) {
+        globalBar.innerHTML = quotaKeys.map(k => {
+            const count = quotas[k] ?? 0;
+            const name = KingEngine.CONTRACT_NAMES[k] || k;
+            return `<span class="quota-pill${count <= 0 ? ' exhausted' : ''}">${name}: ${count}</span>`;
+        }).join('');
+    }
+
+    if (tbody) {
+        const players = gameState.players || ['Siz', 'Bot Batı', 'Bot Kuzey', 'Bot Doğu'];
+        const choices = gameState.playerChoices || [];
+        tbody.innerHTML = players.map((pName, idx) => {
+            const pc = choices[idx] || { penaltiesRemaining: 0, trumpsRemaining: 0, chosenContracts: [] };
+            const chosenText = (pc.chosenContracts && pc.chosenContracts.length > 0)
+                ? pc.chosenContracts.map(c => KingEngine.CONTRACT_NAMES[c] || c).join(', ')
+                : 'Henüz yok';
+            return `<tr style="border-bottom: 1px solid rgba(255,215,0,0.2);">
+                <td style="padding:8px; font-weight:bold; color:gold;">${escapeHtml(pName)}</td>
+                <td style="padding:8px;">${pc.penaltiesRemaining}</td>
+                <td style="padding:8px;">${pc.trumpsRemaining}</td>
+                <td style="padding:8px; text-align:left; font-size:0.82rem;">${escapeHtml(chosenText)}</td>
+            </tr>`;
+        }).join('');
+    }
 }
 
 window.openModal = function(modalId) {
@@ -559,6 +922,8 @@ window.openModal = function(modalId) {
             updateContractModalInfo();
         } else if (modalId === 'scorecard-modal') {
             updateScoreTableModal();
+        } else if (modalId === 'quotas-modal') {
+            updateQuotasModal();
         }
     }
 };
@@ -683,8 +1048,15 @@ function handleServerMessage(msg) {
             isOnlineMode = true;
             gameState = msg.gameState;
             window.gameState = gameState;
+            if (gameState && typeof gameState.seatIndex === 'number') {
+                onlinePlayerSeat = gameState.seatIndex;
+            }
             if (gameState && gameState.table && gameState.table.length > 0) {
                 showingCompletedTrick = false;
+                if (onlineTrickTimer) {
+                    clearTimeout(onlineTrickTimer);
+                    onlineTrickTimer = null;
+                }
             }
             if (msg.room && msg.room.status === 'WAITING') {
                 // Stay in waiting room, update seats
@@ -698,14 +1070,50 @@ function handleServerMessage(msg) {
             } else {
                 closeModal('online-modal');
                 showScreen('king-table');
+
+                // Rıfkı yeniden dağıtım uyarısı (online)
+                if (gameState && gameState.lastAlert && gameState.lastAlert.type === 'RIFKI_REDEAL' && gameState.lastAlert.id !== lastShownAlertId) {
+                    lastShownAlertId = gameState.lastAlert.id;
+                    closeModal('contract-modal');
+                    renderGame();
+                    showRifkiRedealWarning(gameState.lastAlert, () => {
+                        if (gameState && gameState.phase === 'CONTRACT_SELECTION' && gameState.selectorIndex === onlinePlayerSeat) {
+                            openModal('contract-modal');
+                            updateContractModalInfo();
+                        }
+                    });
+                    break;
+                }
+
+                // Son oyuncunun attığı kağıdı ve kazananı kısa süre görünür tut (online)
+                const completed = gameState && gameState.lastCompletedTrick;
+                if (gameState && gameState.table && gameState.table.length === 0 && completed && completed.id && completed.id !== lastDisplayedTrickId) {
+                    lastDisplayedTrickId = completed.id;
+                    showingCompletedTrick = true;
+                    renderGame();
+                    playSound('trick');
+                    if (onlineTrickTimer) clearTimeout(onlineTrickTimer);
+                    onlineTrickTimer = setTimeout(() => {
+                        onlineTrickTimer = null;
+                        showingCompletedTrick = false;
+                        renderGame();
+                        if (gameState && gameState.phase === 'DEAL_END') {
+                            openDealSummary();
+                        } else if (gameState && gameState.phase === 'GAME_END') {
+                            openGameEndSummary();
+                        }
+                    }, 1100);
+                    break;
+                }
+
                 renderGame();
                 if (gameState && gameState.phase === 'CONTRACT_SELECTION' && gameState.selectorIndex === onlinePlayerSeat) {
                     closeModal('online-modal');
                     openModal('contract-modal');
                     updateContractModalInfo();
-                } else if (gameState.phase === 'DEAL_END') {
+                } else if (gameState && gameState.phase === 'DEAL_END' && !showingCompletedTrick) {
                     openDealSummary();
-                } else if (gameState.phase === 'GAME_END') {
+                } else if (gameState && gameState.phase === 'GAME_END' && !showingCompletedTrick) {
                     openGameEndSummary();
                 }
             }
@@ -773,11 +1181,12 @@ function renderLobbySeats(players) {
 
 // İpucu fonksiyonu
 window.getHint = function() {
-    if (!gameState || gameState.currentTurn !== 0 || gameState.phase !== 'PLAYING') {
+    const mySeat = getMySeatIndex();
+    if (!gameState || getActivePlayerIndex() !== mySeat || gameState.phase !== 'PLAYING') {
         showToast("Şu anda sıra sizde değil veya oyun oynanmıyor.");
         return;
     }
-    const hint = KingEngine.getSmartHint(gameState, 0);
+    const hint = KingEngine.getSmartHint(gameState, mySeat);
     if (hint && hint.card) {
         showToast(`💡 İpucu: ${hint.message} (${rankToString(hint.card.rank)}${symbolForSuit(hint.card.suit)})`, true);
     } else {

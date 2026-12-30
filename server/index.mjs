@@ -408,12 +408,23 @@ function handleClientMessage(client, msg) {
                 logEvent('info', 'PLAY_CARD', { roomId: room.roomId, seatIndex: client.seatIndex, card: cardParam });
                 break;
             }
+            case 'NEXT_DEAL': {
+                const room = getRoomByClient(client);
+                if (!room) throw new Error('Oda bulunamadı.');
+                nextDeal(room.roomId);
+                broadcastRoomState(room);
+                processBotTurnsIfNeeded(room, (r) => {
+                    broadcastRoomState(r);
+                });
+                logEvent('info', 'NEXT_DEAL', { roomId: room.roomId, dealNumber: room.gameState?.dealNumber });
+                break;
+            }
             case 'CLIENT_ERROR': {
                 logEvent('error', 'CLIENT_ERROR', { message: message || 'client error', stack, context });
                 break;
             }
             case 'GET_ERROR_LOG': {
-                sendWsMessage(client.socket, { type: 'ERROR_LOG', entries: errorLog.slice(-(limit || 50)) });
+                sendWsMessage(client.socket, { type: 'ERROR_LOG', entries: logBuffer.slice(-(limit || 50)) });
                 break;
             }
             default:
