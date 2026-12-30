@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"pronsoft-king/backend-go/engine"
+	"pronsoft-king/backend-go/league"
 	"pronsoft-king/backend-go/room"
 )
 
@@ -41,8 +42,13 @@ type wsClient struct {
 
 var (
 	roomMgr   = room.NewManager()
+	leagueMgr *league.Manager
+
 	clientsMu sync.RWMutex
 	clients   = make(map[string]*wsClient)
+
+	lobbyChatMu      sync.Mutex
+	lobbyChatHistory = make([]room.ChatMessage, 0, 50)
 
 	logMu     sync.Mutex
 	logBuffer = make([]logEntry, 0, 200)
@@ -210,12 +216,58 @@ func broadcastRoomList() {
 	}
 }
 
-func broadcastChat(roomID, sender, text string) {
+func broadcastLeagueUpdate() {
+	if leagueMgr == nil {
+		return
+	}
+	msg := map[string]any{
+		"type":        "LEAGUE_UPDATE",
+		"leaderboard": leagueMgr.GetLeaderboard(),
+	}
+	clientsMu.RLock()
+	defer clientsMu.RUnlock()
+	for _, c := range clients {
+		_ = c.sendJSON(msg)
+	}
+}
+
+func broadcastLobbyChat(sender, text string) {
+	entry := room.ChatMessage{
+		Sender: sender,
+		Text:   text,
+		Time:   time.Now().Format("15:04"),
+	}
+	lobbyChatMu.Lock()
+	lobbyChatHistory = append(lobbyChatHistory, entry)
+	if len(lobbyChatHistory) > 50 {
+		lobbyChatHistory = lobbyChatHistory[len(lobbyChatHistory)-50:]
+	}
+	lobbyChatMu.Unlock()
+
+	msg := map[string]any{
+		"type":   "LOBBY_CHAT",
+		"sender": entry.Sender,
+		"text":   entry.Text,
+		"time":   entry.Time,
+	}
+	clientsMu.RLock()
+	defer clientsMu.RUnlock()
+	for _, c := range clients {
+		_ = c.sendJSON(msg)
+	}
+}
+
+func broadcastRoomChat(roomID, sender, text string, system bool) {
+	saved := roomMgr.AddChatMessage(roomID, sender, text, system)
+	if saved == nil {
+		return
+	}
 	msg := map[string]any{
 		"type":   "CHAT_MESSAGE",
-		"sender": sender,
-		"text":   text,
-		"time":   time.Now().Format("15:04"),
+		"sender": saved.Sender,
+		"text":   saved.Text,
+		"time":   saved.Time,
+		"system": saved.System,
 	}
 	clientsMu.RLock()
 	defer clientsMu.RUnlock()
@@ -231,6 +283,7 @@ type incomingMessage struct {
 	RoomID     string       `json:"roomId"`
 	PlayerName string       `json:"playerName"`
 	Nickname   string       `json:"nickname"`
+	Visibility string       `json:"visibility"`
 	TotalDeals int          `json:"totalDeals"`
 	SeatIndex  int          `json:"seatIndex"`
 	Contract   string       `json:"contract"`
@@ -256,16 +309,40 @@ func handleWSMessage(c *wsClient, raw []byte) {
 	}
 
 	switch msg.Type {
+	case "GET_ROOM_LIST":
+		_ = c.sendJSON(map[string]any{"type": "ROOM_LIST", "rooms": roomMgr.GetPublicRooms()})
+
+	case "GET_LEAGUE":
+		if leagueMgr != nil {
+			_ = c.sendJSON(map[string]any{"type": "LEAGUE_UPDATE", "leaderboard": leagueMgr.GetLeaderboard()})
+		}
+
+	case "LOBBY_CHAT":
+		text := strings.TrimSpace(msg.Text)
+		if text == "" {
+			return
+		}
+		sender := name
+		if sender == "" {
+			sender = strings.TrimSpace(msg.Sender)
+		}
+		if sender == "" {
+			sender = "Oyuncu"
+		}
+		broadcastLobbyChat(sender, text)
+
 	case "CREATE_ROOM":
 		if name == "" {
 			name = "Oyuncu 1"
 		}
-		r := roomMgr.CreateRoom(c.id, name, msg.TotalDeals)
+		r := roomMgr.CreateRoom(c.id, name, msg.TotalDeals, msg.Visibility)
 		c.roomID = r.RoomID
 		c.seatIndex = 0
+		roomMgr.AddChatMessage(r.RoomID, "Sistem", name+" odayı kurdu.", true)
+		_ = c.sendJSON(map[string]any{"type": "CHAT_HISTORY", "messages": roomMgr.GetChatHistory(r.RoomID)})
 		broadcastRoomState(r)
 		broadcastRoomList()
-		recordLog("info", "CREATE_ROOM", map[string]any{"roomId": r.RoomID, "host": name})
+		recordLog("info", "CREATE_ROOM", map[string]any{"roomId": r.RoomID, "host": name, "visibility": r.Visibility, "totalDeals": r.TotalDeals})
 
 	case "JOIN_ROOM":
 		r, seat, err := roomMgr.JoinRoom(strings.ToUpper(strings.TrimSpace(msg.RoomID)), c.id, name)
@@ -275,9 +352,15 @@ func handleWSMessage(c *wsClient, raw []byte) {
 		}
 		c.roomID = r.RoomID
 		c.seatIndex = seat
+		joinName := name
+		if joinName == "" {
+			joinName = "Oyuncu"
+		}
+		roomMgr.AddChatMessage(r.RoomID, "Sistem", joinName+" odaya katıldı.", true)
+		_ = c.sendJSON(map[string]any{"type": "CHAT_HISTORY", "messages": roomMgr.GetChatHistory(r.RoomID)})
 		broadcastRoomState(r)
 		broadcastRoomList()
-		recordLog("info", "JOIN_ROOM", map[string]any{"roomId": r.RoomID, "player": name, "seatIndex": seat})
+		recordLog("info", "JOIN_ROOM", map[string]any{"roomId": r.RoomID, "player": joinName, "seatIndex": seat})
 
 	case "REJOIN_ROOM":
 		roomID := strings.ToUpper(strings.TrimSpace(msg.RoomID))
@@ -288,9 +371,15 @@ func handleWSMessage(c *wsClient, raw []byte) {
 		}
 		c.roomID = r.RoomID
 		c.seatIndex = msg.SeatIndex
+		_ = c.sendJSON(map[string]any{"type": "CHAT_HISTORY", "messages": roomMgr.GetChatHistory(r.RoomID)})
+		rejoinName := name
+		if rejoinName == "" {
+			rejoinName = "Oyuncu"
+		}
+		broadcastRoomChat(r.RoomID, "Sistem", rejoinName+" yeniden bağlandı.", true)
 		broadcastRoomState(r)
 		roomMgr.ProcessBotTurnsIfNeeded(r, broadcastRoomState)
-		recordLog("info", "REJOIN_ROOM", map[string]any{"roomId": r.RoomID, "seatIndex": msg.SeatIndex, "player": name})
+		recordLog("info", "REJOIN_ROOM", map[string]any{"roomId": r.RoomID, "seatIndex": msg.SeatIndex, "player": rejoinName})
 
 	case "LEAVE_ROOM":
 		if c.roomID != "" {
@@ -315,6 +404,7 @@ func handleWSMessage(c *wsClient, raw []byte) {
 			_ = c.sendJSON(map[string]any{"type": "ERROR", "message": err.Error()})
 			return
 		}
+		broadcastRoomChat(r.RoomID, "Sistem", "Oyun başladı! İyi şanslar.", true)
 		broadcastRoomState(r)
 		broadcastRoomList()
 		roomMgr.ProcessBotTurnsIfNeeded(r, broadcastRoomState)
@@ -372,7 +462,7 @@ func handleWSMessage(c *wsClient, raw []byte) {
 		if sender == "" {
 			sender = "Oyuncu"
 		}
-		broadcastChat(c.roomID, sender, strings.TrimSpace(msg.Text))
+		broadcastRoomChat(c.roomID, sender, strings.TrimSpace(msg.Text), false)
 
 	case "CLIENT_ERROR":
 		recordLog("error", "CLIENT_ERROR", map[string]any{"message": msg.Message, "stack": msg.Stack, "context": msg.Context})
@@ -433,6 +523,17 @@ func handleWebSocketUpgrade(w http.ResponseWriter, r *http.Request) {
 	clients[client.id] = client
 	clientsMu.Unlock()
 
+	// Send initial live lobby state right away.
+	_ = client.sendJSON(map[string]any{"type": "ROOM_LIST", "rooms": roomMgr.GetPublicRooms()})
+	if leagueMgr != nil {
+		_ = client.sendJSON(map[string]any{"type": "LEAGUE_UPDATE", "leaderboard": leagueMgr.GetLeaderboard()})
+	}
+	lobbyChatMu.Lock()
+	chatCopy := make([]room.ChatMessage, len(lobbyChatHistory))
+	copy(chatCopy, lobbyChatHistory)
+	lobbyChatMu.Unlock()
+	_ = client.sendJSON(map[string]any{"type": "LOBBY_CHAT_HISTORY", "messages": chatCopy})
+
 	defer func() {
 		clientsMu.Lock()
 		delete(clients, client.id)
@@ -450,11 +551,11 @@ func handleWebSocketUpgrade(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		switch opcode {
-		case 0x8: // Close
+		case 0x8:
 			return
-		case 0x9: // Ping -> Pong
+		case 0x9:
 			_ = client.writeFrame(0xA, payload)
-		case 0x1: // Text
+		case 0x1:
 			handleWSMessage(client, payload)
 		}
 	}
@@ -473,10 +574,48 @@ func main() {
 	if staticDir == "" {
 		staticDir = "../frontend-vue/dist"
 	}
+	dataDir := os.Getenv("DATA_DIR")
+	if dataDir == "" {
+		dataDir = "data"
+	}
 	absStatic, err := filepath.Abs(staticDir)
 	if err != nil {
 		log.Fatalf("Invalid STATIC_DIR: %v", err)
 	}
+
+	leagueMgr = league.NewManager(dataDir)
+	roomMgr.SetOnGameEnd(func(r *room.Room) {
+		r.Mu.Lock()
+		if r.GameState == nil {
+			r.Mu.Unlock()
+			return
+		}
+		scores := r.GameState.Scores
+		maxScore := scores[0]
+		for i := 1; i < 4; i++ {
+			if scores[i] > maxScore {
+				maxScore = scores[i]
+			}
+		}
+		type result struct {
+			name  string
+			score int
+			won   bool
+		}
+		results := make([]result, 0, len(r.Players))
+		for _, p := range r.Players {
+			if p.IsBot || p.SeatIndex < 0 || p.SeatIndex >= 4 {
+				continue
+			}
+			sc := scores[p.SeatIndex]
+			results = append(results, result{name: p.Name, score: sc, won: sc == maxScore})
+		}
+		r.Mu.Unlock()
+		for _, res := range results {
+			leagueMgr.RecordGame(res.name, res.score, res.won)
+		}
+		broadcastLeagueUpdate()
+	})
 
 	mux := http.NewServeMux()
 
@@ -488,6 +627,43 @@ func main() {
 			"engine":    "go-authoritative",
 			"frontend":  "vue3",
 			"timestamp": time.Now().Unix(),
+		})
+	})
+
+	mux.HandleFunc("/api/league", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success":     true,
+			"leaderboard": leagueMgr.GetLeaderboard(),
+		})
+	})
+
+	mux.HandleFunc("/api/league/record", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			PlayerName string `json:"playerName"`
+			Score      int    `json:"score"`
+			Won        bool   `json:"won"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON", http.StatusBadRequest)
+			return
+		}
+		if strings.TrimSpace(req.PlayerName) == "" {
+			http.Error(w, "playerName required", http.StatusBadRequest)
+			return
+		}
+		leagueMgr.RecordGame(req.PlayerName, req.Score, req.Won)
+		broadcastLeagueUpdate()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success":     true,
+			"leaderboard": leagueMgr.GetLeaderboard(),
 		})
 	})
 
@@ -539,7 +715,7 @@ func main() {
 		http.ServeFile(w, r, fullPath)
 	})
 
-	log.Printf("Pronsoft King Go Authoritative Server running on :%s (static=%s)", port, absStatic)
+	log.Printf("Pronsoft King Go Authoritative Server running on :%s (static=%s, data=%s)", port, absStatic, dataDir)
 	if err := http.ListenAndServe(":"+port, mux); err != nil {
 		log.Fatalf("Server failed: %v", err)
 	}

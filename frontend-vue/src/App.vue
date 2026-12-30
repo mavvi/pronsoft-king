@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import {
   type Card,
   type GameAlert,
@@ -23,7 +23,7 @@ import {
   getSmartHint
 } from './kingEngine'
 
-type ScreenType = 'auth' | 'lobby' | 'table'
+type ScreenType = 'auth' | 'lobby' | 'waiting' | 'table'
 
 interface OnlineRoomPlayer {
   seatIndex: number
@@ -32,10 +32,30 @@ interface OnlineRoomPlayer {
   connected?: boolean
 }
 
+interface PublicRoomInfo {
+  roomId: string
+  playerCount: number
+  maxPlayers: number
+  totalDeals: number
+  hostName: string
+  visibility: string
+}
+
 interface ChatItem {
   sender: string
   text: string
   time: string
+  system?: boolean
+}
+
+interface LeaderboardEntry {
+  rank: number
+  name: string
+  points: number
+  gamesPlayed: number
+  wins: number
+  bestScore: number
+  lastPlayed?: string
 }
 
 declare global {
@@ -64,6 +84,7 @@ const toastMessage = ref<string | null>(null)
 const toastSuccess = ref<boolean>(false)
 const hintCardKey = ref<string | null>(null)
 let gameGeneration = 0
+let leagueSubmittedForGen = -1
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 let trickTimer: ReturnType<typeof setTimeout> | null = null
 let lastDisplayedTrickId: string | null = null
@@ -79,19 +100,36 @@ const showLastTrickModal = ref(false)
 const showQuotasModal = ref(false)
 const showRifkiRedealModal = ref(false)
 const showSummaryModal = ref(false)
-const showOnlineModal = ref(false)
+const showLeagueModal = ref(false)
+const showGameChatModal = ref(false)
 const rifkiRedealMessage = ref('')
+const leagueSavedNotice = ref(false)
 
-// ---- Online Multiplayer State ----
+// ---- Lobby, Waiting Room, Chat, League ----
+const publicRooms = ref<PublicRoomInfo[]>([])
+const leaderboard = ref<LeaderboardEntry[]>([])
+const lobbyChatMessages = ref<ChatItem[]>([])
+const lobbyChatInput = ref('')
+const createRoomDeals = ref<number>(20)
+const createRoomVisibility = ref<'public' | 'private'>('public')
+const roomCodeInput = ref('')
+
 const isOnlineMode = ref(false)
 const onlineRoomCode = ref<string | null>(null)
 const onlinePlayerSeat = ref<number>(0)
-const onlineStatus = ref<'MAIN' | 'LOBBY'>('MAIN')
+const onlineHostSeat = ref<number>(0)
+const onlineRoomDeals = ref<number>(20)
+const onlineRoomVisibility = ref<string>('public')
 const onlineNickname = ref('Oyuncu')
-const roomCodeInput = ref('')
 const lobbyPlayers = ref<OnlineRoomPlayer[]>([])
 const roomChatMessages = ref<ChatItem[]>([])
 const roomChatInput = ref('')
+const unreadChatCount = ref(0)
+
+const lobbyChatRef = ref<HTMLElement | null>(null)
+const waitingChatRef = ref<HTMLElement | null>(null)
+const gameChatRef = ref<HTMLElement | null>(null)
+
 let wsClient: WebSocket | null = null
 let pendingWsQueue: Array<Record<string, any>> = []
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -120,6 +158,12 @@ function showToast(msg: string, success = false) {
   toastSuccess.value = success
   if (toastTimer) clearTimeout(toastTimer)
   toastTimer = setTimeout(() => { toastMessage.value = null }, 3400)
+}
+
+function scrollToBottom(el: HTMLElement | null) {
+  nextTick(() => {
+    if (el) el.scrollTop = el.scrollHeight
+  })
 }
 
 // ---- Storage helpers ----
@@ -151,6 +195,42 @@ function loadOnlineSession(): { roomId: string; seatIndex: number; nickname?: st
   return null
 }
 
+// ---- League API ----
+async function fetchLeague() {
+  try {
+    const res = await fetch('/api/league')
+    if (!res.ok) return
+    const data = await res.json()
+    if (Array.isArray(data.leaderboard)) leaderboard.value = data.leaderboard
+  } catch {}
+}
+
+async function recordSinglePlayerLeague(score: number, won: boolean) {
+  if (leagueSubmittedForGen === gameGeneration) return
+  leagueSubmittedForGen = gameGeneration
+  try {
+    const res = await fetch('/api/league/record', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerName: playerName.value, score, won })
+    })
+    if (res.ok) {
+      const data = await res.json()
+      if (Array.isArray(data.leaderboard)) leaderboard.value = data.leaderboard
+      leagueSavedNotice.value = true
+    }
+  } catch {}
+}
+
+function enterLobby() {
+  onlineNickname.value = playerName.value
+  currentScreen.value = 'lobby'
+  fetchLeague()
+  connectWebSocket()
+  sendWsMessage('GET_ROOM_LIST')
+  sendWsMessage('GET_LEAGUE')
+}
+
 // ---- Auth & Lobby ----
 function handleGoogleLogin() {
   if (window.GOOGLE_CLIENT_ID && window.google?.accounts?.id) {
@@ -165,10 +245,9 @@ function handleGoogleLogin() {
   }
   const name = playerName.value.trim() || 'Google Oyuncusu'
   playerName.value = name
-  onlineNickname.value = name
   saveUserSession(name, 'google')
   showToast(`Google ile giriş yapıldı: ${name} (Hızlı Akış)`, true)
-  currentScreen.value = 'lobby'
+  enterLobby()
 }
 
 function handleGoogleCredential(response: any) {
@@ -184,11 +263,10 @@ function handleGoogleCredential(response: any) {
     )
     const profile = JSON.parse(jsonPayload)
     playerName.value = profile.name || profile.email || 'Google Oyuncusu'
-    onlineNickname.value = playerName.value
     avatarPicture.value = profile.picture || null
     saveUserSession(playerName.value, 'google', profile.picture)
     showToast(`Hoş geldiniz, ${playerName.value}!`, true)
-    currentScreen.value = 'lobby'
+    enterLobby()
   } catch {
     showToast('Google oturum bilgisi çözümlenemedi.')
   }
@@ -197,10 +275,9 @@ function handleGoogleCredential(response: any) {
 function handleGuestLogin() {
   const name = playerName.value.trim() || 'Misafir Oyuncu'
   playerName.value = name
-  onlineNickname.value = name
   saveUserSession(name, 'guest')
   showToast(`Misafir olarak giriş yapıldı: ${name}`, true)
-  currentScreen.value = 'lobby'
+  enterLobby()
 }
 
 function handleLogout() {
@@ -220,7 +297,20 @@ function returnToLobby() {
   }
   showContractModal.value = false
   showSummaryModal.value = false
-  currentScreen.value = 'lobby'
+  showGameChatModal.value = false
+  unreadChatCount.value = 0
+  enterLobby()
+}
+
+function openGameChat() {
+  unreadChatCount.value = 0
+  showGameChatModal.value = true
+  scrollToBottom(gameChatRef.value)
+}
+
+function openLeagueModal() {
+  fetchLeague()
+  showLeagueModal.value = true
 }
 
 // ---- Computed Game Views ----
@@ -313,9 +403,7 @@ const penaltyTrackerInfo = computed(() => {
   if (!gs || !gs.currentDealStats) return null
   const stats = gs.currentDealStats
   const c = gs.currentContract
-  if (c === 'RIFKI') {
-    return { kind: 'RIFKI' as const, rifkiTakenBy: stats.rifkiTakenBy }
-  }
+  if (c === 'RIFKI') return { kind: 'RIFKI' as const, rifkiTakenBy: stats.rifkiTakenBy }
   if (c === 'KUPA_ALMAZ') {
     const bySeat = stats.heartsCardsTaken || [[], [], [], []]
     const total = bySeat.reduce((a, b) => a + b.length, 0)
@@ -355,13 +443,21 @@ const lastDealSummary = computed(() => {
   return gs.history[gs.history.length - 1]
 })
 
-const gameWinner = computed(() => {
+const finalStandings = computed(() => {
   const gs = gameState.value
-  if (!gs) return { name: '-', score: 0 }
-  const max = Math.max(...gs.scores)
-  const idx = gs.scores.indexOf(max)
-  return { name: gs.players[idx] || '-', score: max }
+  if (!gs) return []
+  return gs.players
+    .map((name, seat) => ({ name, seat, score: gs.scores[seat] || 0 }))
+    .sort((a, b) => b.score - a.score)
+    .map((item, idx) => ({ ...item, rank: idx + 1 }))
 })
+
+function rankMedal(rank: number): string {
+  if (rank === 1) return '🥇'
+  if (rank === 2) return '🥈'
+  if (rank === 3) return '🥉'
+  return `${rank}.`
+}
 
 function cardColorClass(suit: Suit) {
   return suit === 'H' || suit === 'D' ? 'red' : 'black'
@@ -373,6 +469,8 @@ function startSingleGameMode(deals = 20) {
   showNewGameModal.value = false
   showSummaryModal.value = false
   showRifkiRedealModal.value = false
+  showGameChatModal.value = false
+  leagueSavedNotice.value = false
   gameGeneration++
   showingCompletedTrick.value = false
   lastDisplayedTrickId = null
@@ -386,11 +484,8 @@ function startSingleGameMode(deals = 20) {
   gameState.value = gs
   currentScreen.value = 'table'
 
-  if (gs.selectorIndex === 0) {
-    showContractModal.value = true
-  } else {
-    setTimeout(runBotContractSelection, botDelay.value)
-  }
+  if (gs.selectorIndex === 0) showContractModal.value = true
+  else setTimeout(runBotContractSelection, botDelay.value)
 }
 
 function showRifkiWarning(alert: GameAlert, onContinue: () => void) {
@@ -419,9 +514,7 @@ function selectContract(code: string) {
   const ok = applyContract(gs, code)
   showContractModal.value = false
   if (!ok && gs.lastAlert && gs.lastAlert.type === 'RIFKI_REDEAL') {
-    showRifkiWarning(gs.lastAlert, () => {
-      showContractModal.value = true
-    })
+    showRifkiWarning(gs.lastAlert, () => { showContractModal.value = true })
     return
   }
   showToast(`Kontrat seçildi: ${CONTRACT_NAMES[code] || code}`, true)
@@ -435,9 +528,7 @@ function runBotContractSelection() {
   const chosen = recommendContract(gs, botIdx)
   const ok = applyContract(gs, chosen)
   if (!ok && gs.lastAlert && gs.lastAlert.type === 'RIFKI_REDEAL') {
-    showRifkiWarning(gs.lastAlert, () => {
-      setTimeout(runBotContractSelection, botDelay.value)
-    })
+    showRifkiWarning(gs.lastAlert, () => { setTimeout(runBotContractSelection, botDelay.value) })
     return
   }
   showToast(`${gs.players[botIdx]} kontrat seçti: ${CONTRACT_NAMES[chosen] || chosen}`)
@@ -470,11 +561,8 @@ function onPlayerCardClick(card: Card) {
     showToast(res.message || 'Geçersiz hamle!')
     return
   }
-  if (gs.table.length === 0 && gs.lastCompletedTrick) {
-    handleTrickEnd()
-  } else {
-    checkBotTurn()
-  }
+  if (gs.table.length === 0 && gs.lastCompletedTrick) handleTrickEnd()
+  else checkBotTurn()
 }
 
 function checkBotTurn() {
@@ -490,11 +578,8 @@ function checkBotTurn() {
     if (!chosen) return
     playSound('card')
     enginePlayCard(cur, botIdx, chosen)
-    if (cur.table.length === 0 && cur.lastCompletedTrick) {
-      handleTrickEnd()
-    } else {
-      checkBotTurn()
-    }
+    if (cur.table.length === 0 && cur.lastCompletedTrick) handleTrickEnd()
+    else checkBotTurn()
   }, botDelay.value)
 }
 
@@ -508,7 +593,12 @@ function handleTrickEnd() {
     trickTimer = null
     if (gen !== gameGeneration || !gameState.value) return
     showingCompletedTrick.value = false
-    if (gameState.value.phase === 'DEAL_END' || gameState.value.phase === 'GAME_END') {
+    if (gameState.value.phase === 'DEAL_END') {
+      showSummaryModal.value = true
+    } else if (gameState.value.phase === 'GAME_END') {
+      const gs = gameState.value
+      const maxScore = Math.max(...gs.scores)
+      recordSinglePlayerLeague(gs.scores[0], gs.scores[0] === maxScore)
       showSummaryModal.value = true
     } else {
       checkBotTurn()
@@ -517,13 +607,17 @@ function handleTrickEnd() {
 }
 
 function nextDealOrRestart() {
-  showSummaryModal.value = false
   const gs = gameState.value
   if (!gs) return
   if (gs.phase === 'GAME_END') {
-    currentScreen.value = 'lobby'
+    showSummaryModal.value = false
+    if (isOnlineMode.value) clearOnlineSession()
+    isOnlineMode.value = false
+    onlineRoomCode.value = null
+    enterLobby()
     return
   }
+  showSummaryModal.value = false
   if (isOnlineMode.value) {
     sendWsMessage('NEXT_DEAL', { roomId: onlineRoomCode.value })
     return
@@ -586,9 +680,7 @@ function connectWebSocket(): WebSocket {
     }
   }
   wsClient.onmessage = (event) => {
-    try {
-      handleServerMessage(JSON.parse(event.data))
-    } catch {}
+    try { handleServerMessage(JSON.parse(event.data)) } catch {}
   }
   wsClient.onerror = () => {
     showToast('Online sunucu bağlantı hatası!')
@@ -618,17 +710,25 @@ function sendWsMessage(type: string, payload: Record<string, any> = {}) {
 function createOnlineRoom() {
   const nick = onlineNickname.value.trim() || playerName.value
   playerName.value = nick
-  sendWsMessage('CREATE_ROOM', { nickname: nick })
+  roomChatMessages.value = []
+  unreadChatCount.value = 0
+  sendWsMessage('CREATE_ROOM', {
+    nickname: nick,
+    totalDeals: createRoomDeals.value,
+    visibility: createRoomVisibility.value
+  })
 }
 
-function joinOnlineRoom() {
-  const code = roomCodeInput.value.trim().toUpperCase()
+function joinOnlineRoom(explicitCode?: string) {
+  const code = (explicitCode ?? roomCodeInput.value).trim().toUpperCase()
   const nick = onlineNickname.value.trim() || playerName.value
   if (!code) {
     showToast('Lütfen geçerli bir oda kodu girin.')
     return
   }
   playerName.value = nick
+  roomChatMessages.value = []
+  unreadChatCount.value = 0
   sendWsMessage('JOIN_ROOM', { roomId: code, nickname: nick })
 }
 
@@ -637,13 +737,17 @@ function leaveOnlineRoom() {
   if (onlineRoomCode.value) sendWsMessage('LEAVE_ROOM', { roomId: onlineRoomCode.value })
   onlineRoomCode.value = null
   isOnlineMode.value = false
-  onlineStatus.value = 'MAIN'
+  roomChatMessages.value = []
+  unreadChatCount.value = 0
   clearOnlineSession()
   showToast('Odadan ayrıldınız.')
+  enterLobby()
 }
 
 function startOnlineGameAsHost() {
-  if (onlineRoomCode.value) sendWsMessage('START_GAME', { roomId: onlineRoomCode.value })
+  if (onlineRoomCode.value) {
+    sendWsMessage('START_GAME', { roomId: onlineRoomCode.value, totalDeals: onlineRoomDeals.value })
+  }
 }
 
 function copyRoomCode() {
@@ -651,6 +755,13 @@ function copyRoomCode() {
   navigator.clipboard?.writeText(onlineRoomCode.value)
     .then(() => showToast('Oda kodu panoya kopyalandı!', true))
     .catch(() => showToast(`Oda kodu: ${onlineRoomCode.value}`))
+}
+
+function sendLobbyChat() {
+  const text = lobbyChatInput.value.trim()
+  if (!text) return
+  sendWsMessage('LOBBY_CHAT', { sender: playerName.value, text })
+  lobbyChatInput.value = ''
 }
 
 function sendRoomChat() {
@@ -662,31 +773,71 @@ function sendRoomChat() {
 
 function handleServerMessage(msg: any) {
   switch (msg.type) {
+    case 'ROOM_LIST':
+      publicRooms.value = Array.isArray(msg.rooms) ? msg.rooms : []
+      break
+
+    case 'LEAGUE_UPDATE':
+      if (Array.isArray(msg.leaderboard)) leaderboard.value = msg.leaderboard
+      break
+
+    case 'LOBBY_CHAT_HISTORY':
+      lobbyChatMessages.value = Array.isArray(msg.messages) ? msg.messages : []
+      scrollToBottom(lobbyChatRef.value)
+      break
+
+    case 'LOBBY_CHAT':
+      lobbyChatMessages.value.push({ sender: msg.sender, text: msg.text, time: msg.time || '' })
+      if (lobbyChatMessages.value.length > 50) lobbyChatMessages.value.shift()
+      scrollToBottom(lobbyChatRef.value)
+      break
+
+    case 'CHAT_HISTORY':
+      roomChatMessages.value = Array.isArray(msg.messages) ? msg.messages : []
+      scrollToBottom(waitingChatRef.value)
+      scrollToBottom(gameChatRef.value)
+      break
+
     case 'CHAT_MESSAGE':
-      roomChatMessages.value.push({ sender: msg.sender, text: msg.text, time: msg.time || '' })
+      roomChatMessages.value.push({
+        sender: msg.sender,
+        text: msg.text,
+        time: msg.time || '',
+        system: Boolean(msg.system)
+      })
+      if (currentScreen.value === 'table' && !showGameChatModal.value && !msg.system) {
+        unreadChatCount.value++
+      }
+      scrollToBottom(waitingChatRef.value)
+      scrollToBottom(gameChatRef.value)
       break
 
     case 'STATE_UPDATE': {
       isOnlineMode.value = true
       if (typeof msg.seatIndex === 'number') onlinePlayerSeat.value = msg.seatIndex
       if (msg.room?.roomId) onlineRoomCode.value = msg.room.roomId
-      if (msg.room?.players) lobbyPlayers.value = msg.room.players
+      if (typeof msg.room?.hostSeat === 'number') onlineHostSeat.value = msg.room.hostSeat
+      if (typeof msg.room?.totalDeals === 'number') onlineRoomDeals.value = msg.room.totalDeals
+      if (typeof msg.room?.visibility === 'string') onlineRoomVisibility.value = msg.room.visibility
+      if (Array.isArray(msg.room?.players)) lobbyPlayers.value = msg.room.players
 
       const gs = msg.gameState as GameState | null
       if (onlineRoomCode.value && (!gs || gs.phase !== 'GAME_END')) {
         saveOnlineSession(onlineRoomCode.value, onlinePlayerSeat.value, playerName.value)
       } else if (gs?.phase === 'GAME_END') {
+        leagueSavedNotice.value = true
         clearOnlineSession()
       }
 
       if (msg.room?.status === 'WAITING') {
-        onlineStatus.value = 'LOBBY'
-        showOnlineModal.value = true
+        currentScreen.value = 'waiting'
+        showContractModal.value = false
+        showSummaryModal.value = false
+        scrollToBottom(waitingChatRef.value)
         return
       }
 
       if (!gs) return
-      showOnlineModal.value = false
       currentScreen.value = 'table'
       gameState.value = gs
 
@@ -722,16 +873,8 @@ function handleServerMessage(msg: any) {
         return
       }
 
-      if (gs.phase === 'CONTRACT_SELECTION' && gs.selectorIndex === onlinePlayerSeat.value) {
-        showContractModal.value = true
-      } else {
-        showContractModal.value = false
-      }
-      if ((gs.phase === 'DEAL_END' || gs.phase === 'GAME_END') && !showingCompletedTrick.value) {
-        showSummaryModal.value = true
-      } else {
-        showSummaryModal.value = false
-      }
+      showContractModal.value = gs.phase === 'CONTRACT_SELECTION' && gs.selectorIndex === onlinePlayerSeat.value
+      showSummaryModal.value = (gs.phase === 'DEAL_END' || gs.phase === 'GAME_END') && !showingCompletedTrick.value
       break
     }
 
@@ -740,10 +883,10 @@ function handleServerMessage(msg: any) {
         clearOnlineSession()
         isOnlineMode.value = false
         onlineRoomCode.value = null
-        onlineStatus.value = 'MAIN'
         if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null }
         const saved = localStorage.getItem('king_user')
-        currentScreen.value = saved ? 'lobby' : 'auth'
+        if (saved) enterLobby()
+        else currentScreen.value = 'auth'
       }
       showToast(msg.message || 'Bir hata oluştu.')
       break
@@ -759,7 +902,7 @@ onMounted(() => {
         playerName.value = u.name
         onlineNickname.value = u.name
         avatarPicture.value = u.picture || null
-        currentScreen.value = 'lobby'
+        enterLobby()
       }
     }
   } catch {}
@@ -808,7 +951,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 2. LOBİ EKRANI -->
+    <!-- 2. TAM LOBİ EKRANI -->
     <div v-else-if="currentScreen === 'lobby'" id="lobby-screen" class="screen-container">
       <div class="lobby-card">
         <div class="lobby-header">
@@ -819,33 +962,204 @@ onBeforeUnmount(() => {
             </span>
             <div>
               <div class="lobby-name">{{ playerName }}</div>
-              <div class="lobby-sub">Seviye: Kıdemli Kral</div>
+              <div class="lobby-sub">Pronsoft King Lobisi — Canlı Go Sunucusu</div>
             </div>
           </div>
           <button class="btn-danger" @click="handleLogout">Çıkış Yap</button>
         </div>
-        <h2>Oyun Modu Seçin</h2>
+
+        <!-- Oyun Modları -->
         <div class="lobby-modes-grid">
           <div class="mode-card">
             <h3>🤖 Tekli Oyna (Yapay Zekaya Karşı)</h3>
-            <p>Bot Batı, Bot Kuzey ve Bot Doğu'ya karşı usta yapay zeka ile hemen tek başınıza oynayın.</p>
+            <p>Bot Batı, Bot Kuzey ve Bot Doğu'ya karşı usta yapay zeka ile hemen oynayın. Oyun sonu puanınız lig tablosuna kaydedilir.</p>
             <div class="mode-actions">
               <button class="btn-mode primary" @click="startSingleGameMode(20)">Tam Oyun (20 El)</button>
               <button class="btn-mode secondary" @click="startSingleGameMode(8)">Hızlı Oyun (8 El)</button>
             </div>
           </div>
+
           <div class="mode-card">
-            <h3>🌐 Online Çok Oyunculu (Lobi)</h3>
-            <p>Arkadaşlarınızla özel bir odada Go sunucusu üzerinden eş zamanlı oynayın.</p>
-            <div class="mode-actions">
-              <button class="btn-mode primary" @click="showOnlineModal = true">Oda Kur / Katıl</button>
+            <h3>🌐 Online Oda Kur / Katıl</h3>
+            <div class="room-create-options">
+              <select v-model.number="createRoomDeals" class="mini-select">
+                <option :value="20">20 El (Tam)</option>
+                <option :value="8">8 El (Hızlı)</option>
+              </select>
+              <select v-model="createRoomVisibility" class="mini-select">
+                <option value="public">Açık Oda</option>
+                <option value="private">Özel Oda</option>
+              </select>
+              <button class="btn-mode primary" @click="createOnlineRoom">Oda Kur</button>
+            </div>
+            <div class="room-join-row">
+              <input v-model="roomCodeInput" type="text" placeholder="Oda Kodu" class="code-input-full" @keydown.enter="joinOnlineRoom()" />
+              <button class="btn-mode secondary" @click="joinOnlineRoom()">Kod ile Katıl</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Açık Odalar + Genel Lobi Sohbeti -->
+        <div class="lobby-social-grid">
+          <div class="lobby-panel">
+            <div class="panel-header">
+              <h3>🚪 Açık Odalar ({{ publicRooms.length }})</h3>
+              <button class="btn-mini" @click="sendWsMessage('GET_ROOM_LIST')">Yenile</button>
+            </div>
+            <div v-if="publicRooms.length === 0" class="empty-state">
+              Şu anda bekleyen açık oda yok. Yeni bir oda kurarak arkadaşlarınızı davet edin!
+            </div>
+            <div v-else class="rooms-list">
+              <div v-for="r in publicRooms" :key="r.roomId" class="room-row">
+                <div>
+                  <span class="room-badge">{{ r.roomId }}</span>
+                  <strong>{{ r.hostName }}</strong>
+                  <span class="muted"> · {{ r.playerCount }}/{{ r.maxPlayers || 4 }} · {{ r.totalDeals }} El</span>
+                </div>
+                <button class="btn-mini btn-green-solid" @click="joinOnlineRoom(r.roomId)">Katıl</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="lobby-panel">
+            <div class="panel-header">
+              <h3>💬 Genel Lobi Sohbeti</h3>
+            </div>
+            <div ref="lobbyChatRef" class="chat-messages lobby-chat-box">
+              <div v-if="lobbyChatMessages.length === 0" class="muted">Lobide sohbete başlayın...</div>
+              <div v-for="(m, idx) in lobbyChatMessages" :key="`lc-${idx}`" class="chat-line">
+                <span class="muted">[{{ m.time }}]</span> <strong class="gold-text">{{ m.sender }}:</strong> {{ m.text }}
+              </div>
+            </div>
+            <div class="chat-input-row">
+              <input v-model="lobbyChatInput" type="text" placeholder="Lobiye mesaj yazın..." @keydown.enter="sendLobbyChat" />
+              <button class="btn-green" @click="sendLobbyChat">Gönder</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Lig / Puan Durumu Tablosu -->
+        <div class="lobby-panel league-panel">
+          <div class="panel-header">
+            <h3>🏆 Lig / Puan Durumu Tablosu</h3>
+            <button class="btn-mini" @click="fetchLeague">Yenile</button>
+          </div>
+          <div v-if="leaderboard.length === 0" class="empty-state">
+            Henüz kayıtlı lig puanı yok. İlk oyunu tamamlayarak zirveye yerleşin!
+          </div>
+          <div v-else class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Sıra</th>
+                  <th>Oyuncu</th>
+                  <th>Toplam Puan</th>
+                  <th>Oyun</th>
+                  <th>Galibiyet</th>
+                  <th>En İyi Skor</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="entry in leaderboard"
+                  :key="`lg-${entry.name}`"
+                  :class="{ 'current-user-row': entry.name === playerName }"
+                >
+                  <td>{{ rankMedal(entry.rank) }}</td>
+                  <td class="gold-text">{{ entry.name }}</td>
+                  <td :class="entry.points < 0 ? 'neg' : 'pos'">{{ entry.points }}</td>
+                  <td>{{ entry.gamesPlayed }}</td>
+                  <td>{{ entry.wins }}</td>
+                  <td>{{ entry.bestScore }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. TAM EKRAN BEKLEME ODASI -->
+    <div v-else-if="currentScreen === 'waiting'" id="waiting-screen" class="screen-container">
+      <div class="waiting-card">
+        <div class="waiting-header">
+          <div class="waiting-title-group">
+            <h2>Bekleme Odası</h2>
+            <div class="waiting-badges">
+              <span class="room-badge big-badge">{{ onlineRoomCode }}</span>
+              <button class="btn-mini" @click="copyRoomCode">📋 Kopyala</button>
+              <span class="quota-pill">{{ onlineRoomDeals }} El</span>
+              <span class="quota-pill">{{ onlineRoomVisibility === 'private' ? '🔒 Özel Oda' : '🌐 Açık Oda' }}</span>
+            </div>
+          </div>
+          <button class="btn-danger" @click="leaveOnlineRoom">🚪 Odadan Ayrıl</button>
+        </div>
+
+        <div class="waiting-grid">
+          <!-- Sol: 4 Koltuk & Başlat -->
+          <div class="lobby-panel">
+            <h3>Oyuncular (Boş koltukları Bot devralır)</h3>
+            <div class="seats-grid mt-10">
+              <div
+                v-for="i in [0, 1, 2, 3]"
+                :key="`wseat-${i}`"
+                class="seat-box waiting-seat"
+                :class="{ occupied: !!lobbyPlayers[i], 'me-seat': onlinePlayerSeat === i }"
+              >
+                <div class="seat-label">
+                  {{ i === onlineHostSeat ? '👑 Oda Kurucu' : `Oyuncu ${i + 1}` }}
+                  <span v-if="onlinePlayerSeat === i" class="you-tag">(Siz)</span>
+                </div>
+                <div class="seat-occupant">
+                  {{ lobbyPlayers[i]?.name || 'Boş Koltuk (Bot)' }}
+                </div>
+                <div class="seat-status">
+                  <template v-if="lobbyPlayers[i]">
+                    <span :class="lobbyPlayers[i].connected === false ? 'neg' : 'pos'">
+                      {{ lobbyPlayers[i].isBot ? '🤖 Bot' : (lobbyPlayers[i].connected === false ? '● Bağlantı Koptu' : '● Hazır') }}
+                    </span>
+                  </template>
+                  <span v-else class="muted">○ Bekleniyor</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="host-action-box">
+              <button v-if="onlinePlayerSeat === onlineHostSeat || onlinePlayerSeat === 0" class="btn-full btn-start-game" @click="startOnlineGameAsHost">
+                🚀 Oyunu Başlat (Boş Koltuklar Bot)
+              </button>
+              <p v-else class="muted waiting-hint">
+                ⏳ Oda kurucusunun oyunu başlatması bekleniyor...
+              </p>
+            </div>
+          </div>
+
+          <!-- Sağ: Bekleme Odası Canlı Sohbet -->
+          <div class="lobby-panel waiting-chat-panel">
+            <h3>💬 Oda Sohbeti</h3>
+            <div ref="waitingChatRef" class="chat-messages waiting-chat-box">
+              <div v-if="roomChatMessages.length === 0" class="muted">Sohbet odasına hoş geldiniz...</div>
+              <div
+                v-for="(m, idx) in roomChatMessages"
+                :key="`wc-${idx}`"
+                class="chat-line"
+                :class="{ 'system-msg': m.system }"
+              >
+                <span class="muted">[{{ m.time }}]</span>
+                <template v-if="m.system"> <em>{{ m.text }}</em></template>
+                <template v-else> <strong class="gold-text">{{ m.sender }}:</strong> {{ m.text }}</template>
+              </div>
+            </div>
+            <div class="chat-input-row">
+              <input v-model="roomChatInput" type="text" placeholder="Odaya mesaj yazın..." @keydown.enter="sendRoomChat" />
+              <button class="btn-green" @click="sendRoomChat">Gönder</button>
             </div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- 3. OYUN MASASI -->
+    <!-- 4. OYUN MASASI -->
     <div v-else id="king-table" class="screen-container" :class="{ 'four-color-deck': fourColorDeck }">
       <header>
         <div class="brand-group">
@@ -860,12 +1174,16 @@ onBeforeUnmount(() => {
         </div>
         <nav>
           <button @click="getHint">İpucu</button>
-          <button @click="showOnlineModal = true">Online</button>
+          <button v-if="isOnlineMode" class="chat-nav-btn" @click="openGameChat">
+            💬 Sohbet
+            <span v-if="unreadChatCount > 0" class="chat-badge">{{ unreadChatCount }}</span>
+          </button>
+          <button @click="openLeagueModal">🏆 Lig</button>
           <button @click="showScorecardModal = true">Puan</button>
           <button @click="openLastTrick">Son Löve</button>
           <button @click="showQuotasModal = true">Haklar</button>
           <button @click="showRulesModal = true">Kurallar</button>
-          <button @click="showNewGameModal = true">Yeni Oyun</button>
+          <button v-if="!isOnlineMode" @click="showNewGameModal = true">Yeni Oyun</button>
           <button @click="fourColorDeck = !fourColorDeck">4-Renk</button>
           <button @click="soundEnabled = !soundEnabled">Ses: {{ soundEnabled ? 'Açık' : 'Kapalı' }}</button>
           <button @click="botDelay = botDelay === 450 ? 200 : 450">Hız: {{ botDelay === 200 ? 'Hızlı' : 'Normal' }}</button>
@@ -958,11 +1276,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Oyuncu Eli -->
-      <div
-        id="player-section"
-        class="player-area"
-        :class="{ 'active-turn': isMyTurn }"
-      >
+      <div id="player-section" class="player-area" :class="{ 'active-turn': isMyTurn }">
         <div class="player-header">
           <span>{{ gameState?.players[mySeat] || playerName }} (Siz)</span>
           <span>Löve: {{ gameState?.tricksTaken[mySeat] || 0 }} | Puan: {{ gameState?.scores[mySeat] || 0 }}</span>
@@ -1014,21 +1328,15 @@ onBeforeUnmount(() => {
         </div>
         <div class="contract-category-title">Ceza Kontratları</div>
         <div class="contract-options">
-          <button
-            v-for="code in ALL_CONTRACT_CODES.slice(0, 6)"
-            :key="code"
-            :disabled="!availableContractSet.has(code)"
-            @click="selectContract(code)"
-          >{{ CONTRACT_NAMES[code] }}</button>
+          <button v-for="code in ALL_CONTRACT_CODES.slice(0, 6)" :key="code" :disabled="!availableContractSet.has(code)" @click="selectContract(code)">
+            {{ CONTRACT_NAMES[code] }}
+          </button>
         </div>
         <div class="contract-category-title">Koz Kontratları</div>
         <div class="trump-options">
-          <button
-            v-for="code in ALL_CONTRACT_CODES.slice(6)"
-            :key="code"
-            :disabled="!availableContractSet.has(code)"
-            @click="selectContract(code)"
-          >{{ CONTRACT_NAMES[code] }}</button>
+          <button v-for="code in ALL_CONTRACT_CODES.slice(6)" :key="code" :disabled="!availableContractSet.has(code)" @click="selectContract(code)">
+            {{ CONTRACT_NAMES[code] }}
+          </button>
         </div>
         <div class="rec-badge">Öneri: {{ CONTRACT_NAMES[recommendedContractCode] || recommendedContractCode }}</div>
       </div>
@@ -1051,11 +1359,7 @@ onBeforeUnmount(() => {
             v-for="e in gameState.lastCompletedTrick.cards"
             :key="`lt-${e.playerIndex}`"
             class="trick-card"
-            :class="[
-              cardColorClass(e.card.suit),
-              posClassForSeat(e.playerIndex),
-              { 'trick-winner': gameState.lastCompletedTrick.winnerIndex === e.playerIndex }
-            ]"
+            :class="[cardColorClass(e.card.suit), posClassForSeat(e.playerIndex), { 'trick-winner': gameState.lastCompletedTrick.winnerIndex === e.playerIndex }]"
             :data-suit="e.card.suit"
           >
             <div>{{ formatCard(e.card) }}</div>
@@ -1071,30 +1375,18 @@ onBeforeUnmount(() => {
       <div class="modal-content wide-modal">
         <h2>Kontrat Hak Tablosu</h2>
         <div class="global-quotas-bar">
-          <span
-            v-for="k in QUOTA_KEYS"
-            :key="k"
-            class="quota-pill"
-            :class="{ exhausted: (gameState.contractQuotas[k] ?? 0) <= 0 }"
-          >{{ CONTRACT_NAMES[k] }}: {{ gameState.contractQuotas[k] ?? 0 }}</span>
+          <span v-for="k in QUOTA_KEYS" :key="k" class="quota-pill" :class="{ exhausted: (gameState.contractQuotas[k] ?? 0) <= 0 }">
+            {{ CONTRACT_NAMES[k] }}: {{ gameState.contractQuotas[k] ?? 0 }}
+          </span>
         </div>
         <table class="data-table">
-          <thead>
-            <tr>
-              <th>Oyuncu</th>
-              <th>Kalan Ceza</th>
-              <th>Kalan Koz</th>
-              <th>Seçilen Kontratlar</th>
-            </tr>
-          </thead>
+          <thead><tr><th>Oyuncu</th><th>Kalan Ceza</th><th>Kalan Koz</th><th>Seçilen Kontratlar</th></tr></thead>
           <tbody>
             <tr v-for="(p, idx) in gameState.players" :key="`q-${idx}`">
               <td class="gold-text">{{ p }}</td>
               <td>{{ gameState.playerChoices[idx]?.penaltiesRemaining || 0 }}</td>
               <td>{{ gameState.playerChoices[idx]?.trumpsRemaining || 0 }}</td>
-              <td class="left-cell">
-                {{ gameState.playerChoices[idx]?.chosenContracts.map(c => CONTRACT_NAMES[c] || c).join(', ') || 'Henüz yok' }}
-              </td>
+              <td class="left-cell">{{ gameState.playerChoices[idx]?.chosenContracts.map(c => CONTRACT_NAMES[c] || c).join(', ') || 'Henüz yok' }}</td>
             </tr>
           </tbody>
         </table>
@@ -1104,11 +1396,9 @@ onBeforeUnmount(() => {
 
     <div v-if="showScorecardModal && gameState" class="modal">
       <div class="modal-content wide-modal">
-        <h2>Puan Tablosu ve Geçmiş</h2>
+        <h2>Puan Tablosu ve El Geçmişi</h2>
         <table class="data-table">
-          <thead>
-            <tr><th>Oyuncu</th><th>Toplam Puan</th></tr>
-          </thead>
+          <thead><tr><th>Oyuncu</th><th>Toplam Puan</th></tr></thead>
           <tbody>
             <tr v-for="(p, idx) in gameState.players" :key="`sc-${idx}`">
               <td>{{ p }}</td>
@@ -1116,42 +1406,143 @@ onBeforeUnmount(() => {
             </tr>
           </tbody>
         </table>
-        <div class="history-log">
-          <strong>El Geçmişi:</strong>
-          <div v-if="gameState.history.length === 0">Henüz tamamlanan el yok.</div>
-          <div v-for="h in gameState.history" :key="`h-${h.dealNumber}`" class="history-row">
-            {{ h.dealNumber }}. El — <strong>{{ CONTRACT_NAMES[h.contract] || h.contract }}</strong>
-            ({{ h.scores.map((s, idx) => `${gameState?.players[idx]}: ${s > 0 ? '+' : ''}${s}`).join(' | ') }})
-          </div>
+        <div class="table-scroll history-log">
+          <table v-if="gameState.history.length > 0" class="data-table scoreboard-matrix">
+            <thead>
+              <tr>
+                <th>El</th>
+                <th>Kontrat</th>
+                <th v-for="(p, idx) in gameState.players" :key="`hph-${idx}`">{{ p }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="h in gameState.history" :key="`hm-${h.dealNumber}`">
+                <td>{{ h.dealNumber }}</td>
+                <td>{{ CONTRACT_NAMES[h.contract] || h.contract }}</td>
+                <td v-for="(s, idx) in h.scores" :key="`hs-${h.dealNumber}-${idx}`" :class="s < 0 ? 'neg' : s > 0 ? 'pos' : ''">
+                  {{ s > 0 ? '+' : '' }}{{ s }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-else class="muted">Henüz tamamlanan el yok.</div>
         </div>
         <button @click="showScorecardModal = false">Kapat</button>
       </div>
     </div>
 
+    <!-- EL SONU / OYUN SONU TAM SKOR TABLOSU -->
     <div v-if="showSummaryModal && gameState" class="modal">
+      <div class="modal-content" :class="{ 'wide-modal': gameState.phase === 'GAME_END' }">
+        <template v-if="gameState.phase === 'GAME_END'">
+          <h2>🏆 Oyun Sona Erdi — Final Skor Tablosu</h2>
+          <p v-if="leagueSavedNotice" class="pos saved-banner">✅ Skorlar Lig / Puan Durumu tablosuna kaydedildi!</p>
+          <div class="standings-list">
+            <div v-for="s in finalStandings" :key="`st-${s.seat}`" class="standing-row" :class="{ 'champion-row': s.rank === 1 }">
+              <span>{{ rankMedal(s.rank) }} <strong>{{ s.name }}</strong></span>
+              <span class="gold-text">{{ s.score }} Puan</span>
+            </div>
+          </div>
+
+          <h3 class="mt-14 gold-text">El-El Skor Matrisi</h3>
+          <div class="table-scroll history-log">
+            <table class="data-table scoreboard-matrix">
+              <thead>
+                <tr>
+                  <th>El</th>
+                  <th>Kontrat</th>
+                  <th v-for="(p, idx) in gameState.players" :key="`fph-${idx}`">{{ p }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="h in gameState.history" :key="`fh-${h.dealNumber}`">
+                  <td>{{ h.dealNumber }}</td>
+                  <td>{{ CONTRACT_NAMES[h.contract] || h.contract }}</td>
+                  <td v-for="(s, idx) in h.scores" :key="`fhs-${h.dealNumber}-${idx}`" :class="s < 0 ? 'neg' : s > 0 ? 'pos' : ''">
+                    {{ s > 0 ? '+' : '' }}{{ s }}
+                  </td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="total-row">
+                  <td colspan="2"><strong>TOPLAM</strong></td>
+                  <td v-for="(sc, idx) in gameState.scores" :key="`ft-${idx}`" class="gold-text"><strong>{{ sc }}</strong></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <div class="modal-actions mt-14">
+            <button @click="openLeagueModal">🏆 Lig Tablosu</button>
+            <button v-if="!isOnlineMode" class="btn-green" @click="startSingleGameMode(gameState.totalDeals)">🔄 Yeni Oyun</button>
+            <button class="btn-secondary" @click="nextDealOrRestart">🏠 Lobiye Dön</button>
+          </div>
+        </template>
+
+        <template v-else>
+          <h2>{{ lastDealSummary?.dealNumber || gameState.dealNumber }}. El Tamamlandı</h2>
+          <p v-if="lastDealSummary">Kontrat: <strong>{{ CONTRACT_NAMES[lastDealSummary.contract] || lastDealSummary.contract }}</strong></p>
+          <table class="data-table">
+            <thead><tr><th>Oyuncu</th><th>Bu El</th><th>Toplam</th></tr></thead>
+            <tbody>
+              <tr v-for="(p, idx) in gameState.players" :key="`sum-${idx}`">
+                <td>{{ p }}</td>
+                <td :class="(lastDealSummary?.scores[idx] || 0) < 0 ? 'neg' : 'pos'">{{ lastDealSummary?.scores[idx] || 0 }}</td>
+                <td class="gold-text">{{ gameState.scores[idx] }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <button @click="nextDealOrRestart">Devam Et</button>
+        </template>
+      </div>
+    </div>
+
+    <!-- LİG MODAL -->
+    <div v-if="showLeagueModal" class="modal">
+      <div class="modal-content wide-modal">
+        <h2>🏆 Lig / Puan Durumu Tablosu</h2>
+        <div v-if="leaderboard.length === 0" class="empty-state">Henüz kayıtlı lig puanı yok.</div>
+        <div v-else class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr><th>Sıra</th><th>Oyuncu</th><th>Toplam Puan</th><th>Oyun</th><th>Galibiyet</th><th>En İyi</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="entry in leaderboard" :key="`lm-${entry.name}`" :class="{ 'current-user-row': entry.name === playerName }">
+                <td>{{ rankMedal(entry.rank) }}</td>
+                <td class="gold-text">{{ entry.name }}</td>
+                <td :class="entry.points < 0 ? 'neg' : 'pos'">{{ entry.points }}</td>
+                <td>{{ entry.gamesPlayed }}</td>
+                <td>{{ entry.wins }}</td>
+                <td>{{ entry.bestScore }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="modal-actions mt-14">
+          <button class="btn-green" @click="fetchLeague">Yenile</button>
+          <button class="btn-secondary" @click="showLeagueModal = false">Kapat</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- OYUN İÇİ ODA SOHBETİ MODAL -->
+    <div v-if="showGameChatModal" class="modal">
       <div class="modal-content">
-        <h2>{{ gameState.phase === 'GAME_END' ? 'Oyun Sona Erdi! Şampiyon Belli Oldu' : `${lastDealSummary?.dealNumber || gameState.dealNumber}. El Tamamlandı` }}</h2>
-        <h3 v-if="gameState.phase === 'GAME_END'" class="gold-text">Kazanan: {{ gameWinner.name }} ({{ gameWinner.score }} Puan)</h3>
-        <p v-else-if="lastDealSummary">Kontrat: <strong>{{ CONTRACT_NAMES[lastDealSummary.contract] || lastDealSummary.contract }}</strong></p>
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Oyuncu</th>
-              <th v-if="gameState.phase !== 'GAME_END'">Bu El</th>
-              <th>Toplam</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(p, idx) in gameState.players" :key="`sum-${idx}`">
-              <td>{{ p }}</td>
-              <td v-if="gameState.phase !== 'GAME_END'" :class="(lastDealSummary?.scores[idx] || 0) < 0 ? 'neg' : 'pos'">
-                {{ lastDealSummary?.scores[idx] || 0 }}
-              </td>
-              <td class="gold-text">{{ gameState.scores[idx] }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <button @click="nextDealOrRestart">{{ gameState.phase === 'GAME_END' ? 'Lobiye Dön' : 'Devam Et' }}</button>
+        <h2>💬 Oda Sohbeti ({{ onlineRoomCode }})</h2>
+        <div ref="gameChatRef" class="chat-messages waiting-chat-box">
+          <div v-if="roomChatMessages.length === 0" class="muted">Henüz mesaj yok...</div>
+          <div v-for="(m, idx) in roomChatMessages" :key="`gc-${idx}`" class="chat-line" :class="{ 'system-msg': m.system }">
+            <span class="muted">[{{ m.time }}]</span>
+            <template v-if="m.system"> <em>{{ m.text }}</em></template>
+            <template v-else> <strong class="gold-text">{{ m.sender }}:</strong> {{ m.text }}</template>
+          </div>
+        </div>
+        <div class="chat-input-row mt-10">
+          <input v-model="roomChatInput" type="text" placeholder="Mesajınızı yazın..." @keydown.enter="sendRoomChat" />
+          <button class="btn-green" @click="sendRoomChat">Gönder</button>
+        </div>
+        <button class="btn-secondary mt-14" @click="showGameChatModal = false">Kapat</button>
       </div>
     </div>
 
@@ -1177,58 +1568,6 @@ onBeforeUnmount(() => {
           <button @click="startSingleGameMode(20)">Tam Oyun (20 El)</button>
           <button @click="startSingleGameMode(8)">Hızlı Oyun (8 El)</button>
           <button class="btn-secondary" @click="showNewGameModal = false">İptal</button>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="showOnlineModal" class="modal">
-      <div class="modal-content wide-modal">
-        <h2>Online King Odası</h2>
-        <div v-if="onlineStatus === 'MAIN'">
-          <div class="input-group">
-            <label>Oyuncu Adınız</label>
-            <input v-model="onlineNickname" type="text" placeholder="Oyuncu adınız..." />
-          </div>
-          <div class="modal-actions mt-14">
-            <button @click="createOnlineRoom">Oda Kur</button>
-            <input v-model="roomCodeInput" type="text" placeholder="Oda Kodu" class="code-input" />
-            <button class="btn-green" @click="joinOnlineRoom">Katıl</button>
-          </div>
-          <button class="btn-secondary mt-14" @click="showOnlineModal = false">Kapat</button>
-        </div>
-        <div v-else>
-          <div class="online-top">
-            <div>
-              <span>Oda Kodu: </span>
-              <span class="room-badge">{{ onlineRoomCode }}</span>
-              <button class="btn-mini" @click="copyRoomCode">Kopyala</button>
-            </div>
-            <span class="pos">Bağlandı</span>
-          </div>
-          <div class="seats-grid">
-            <div v-for="i in [0, 1, 2, 3]" :key="`seat-${i}`" class="seat-box" :class="{ occupied: !!lobbyPlayers[i] }">
-              <div class="seat-label">{{ i === 0 ? 'Oda Kurucu' : `Oyuncu ${i + 1}` }}</div>
-              <div class="seat-occupant">{{ lobbyPlayers[i]?.name || 'Boş Koltuk (Bot)' }}</div>
-            </div>
-          </div>
-          <div class="chat-box">
-            <div class="chat-title">Canlı Oda Sohbeti</div>
-            <div class="chat-messages">
-              <div v-if="roomChatMessages.length === 0" class="muted">Sohbet odasına hoş geldiniz...</div>
-              <div v-for="(m, idx) in roomChatMessages" :key="`cm-${idx}`">
-                <span class="muted">[{{ m.time }}]</span> <strong class="gold-text">{{ m.sender }}:</strong> {{ m.text }}
-              </div>
-            </div>
-            <div class="chat-input-row">
-              <input v-model="roomChatInput" type="text" placeholder="Mesajınızı yazın..." @keydown.enter="sendRoomChat" />
-              <button class="btn-green" @click="sendRoomChat">Gönder</button>
-            </div>
-          </div>
-          <button v-if="onlinePlayerSeat === 0" class="btn-full" @click="startOnlineGameAsHost">Oyunu Başlat (Boş Koltuklar Bot)</button>
-          <div class="online-footer">
-            <button class="btn-danger" @click="leaveOnlineRoom">Odadan Ayrıl</button>
-            <button class="btn-secondary" @click="showOnlineModal = false">Kapat</button>
-          </div>
         </div>
       </div>
     </div>
