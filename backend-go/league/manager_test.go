@@ -58,4 +58,23 @@ func TestLegacyImportAndRecordPersistence(t *testing.T) {
 	if lb2[2].Name != "Veli" || lb2[2].Points != 6 || lb2[2].BestScore != 250 || lb2[2].Wins != 1 {
 		t.Fatalf("expected Veli third with 6 league pts and best 250, got %+v", lb2[2])
 	}
+
+	if err := m2.UpdatePlayer("Ali", 18, 3, 3, 600); err != nil {
+		t.Fatalf("UpdatePlayer failed: %v", err)
+	}
+	if lb3 := m2.GetLeaderboard(); lb3[0].Name != "Ali" || lb3[0].Points != 18 {
+		t.Fatalf("expected Ali updated to 18 pts, got %+v", lb3)
+	}
+
+	if !m2.DeletePlayer("Veli") {
+		t.Fatalf("expected DeletePlayer(Veli) true")
+	}
+	if len(m2.GetLeaderboard()) != 2 {
+		t.Fatalf("expected 2 entries after delete")
+	}
+
+	backup := m2.Reset()
+	if backup == "" || len(m2.GetLeaderboard()) != 0 {
+		t.Fatalf("expected empty leaderboard after reset, backup=%q", backup)
+	}
 }

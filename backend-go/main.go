@@ -15,10 +15,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"pronsoft-king/backend-go/auth"
 	"pronsoft-king/backend-go/engine"
 	"pronsoft-king/backend-go/league"
 	"pronsoft-king/backend-go/room"
@@ -41,8 +43,11 @@ type wsClient struct {
 }
 
 var (
-	roomMgr   = room.NewManager()
-	leagueMgr *league.Manager
+	roomMgr         = room.NewManager()
+	leagueMgr       *league.Manager
+	authMgr         *auth.Manager
+	googleClientID  string
+	serverStartedAt = time.Now().UTC()
 
 	clientsMu sync.RWMutex
 	clients   = make(map[string]*wsClient)
@@ -84,6 +89,56 @@ func recordLog(level, event string, details any) {
 		log.Printf("[ERROR] [%s] %v", event, details)
 	} else {
 		log.Printf("[INFO] [%s] %v", event, details)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func extractUser(r *http.Request) *auth.UserRecord {
+	hdr := strings.TrimSpace(r.Header.Get("Authorization"))
+	if !strings.HasPrefix(strings.ToLower(hdr), "bearer ") {
+		return nil
+	}
+	token := strings.TrimSpace(hdr[7:])
+	u, err := authMgr.VerifyToken(token)
+	if err != nil {
+		return nil
+	}
+	return u
+}
+
+func requireAdmin(handler func(http.ResponseWriter, *http.Request, *auth.UserRecord)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := extractUser(r)
+		if u == nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "message": "Yetkilendirme gerekli (Google ile giriş yapın)."})
+			return
+		}
+		if !auth.IsAdminRole(u.Role) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"success": false, "message": "Bu alana erişim yetkiniz yok."})
+			return
+		}
+		handler(w, r, u)
+	}
+}
+
+func requireSuperAdmin(handler func(http.ResponseWriter, *http.Request, *auth.UserRecord)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := extractUser(r)
+		if u == nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "message": "Yetkilendirme gerekli."})
+			return
+		}
+		if u.Role != auth.RoleSuperAdmin {
+			writeJSON(w, http.StatusForbidden, map[string]any{"success": false, "message": "Rol yönetimi sadece Süper Admin tarafından yapılabilir."})
+			return
+		}
+		handler(w, r, u)
 	}
 }
 
@@ -249,6 +304,34 @@ func broadcastLobbyChat(sender, text string) {
 		"sender": entry.Sender,
 		"text":   entry.Text,
 		"time":   entry.Time,
+	}
+	clientsMu.RLock()
+	defer clientsMu.RUnlock()
+	for _, c := range clients {
+		_ = c.sendJSON(msg)
+	}
+}
+
+func broadcastAnnouncement(sender, message string) {
+	t := time.Now().Format("15:04")
+	entry := room.ChatMessage{
+		Sender: "📢 Duyuru",
+		Text:   message,
+		Time:   t,
+		System: true,
+	}
+	lobbyChatMu.Lock()
+	lobbyChatHistory = append(lobbyChatHistory, entry)
+	if len(lobbyChatHistory) > 50 {
+		lobbyChatHistory = lobbyChatHistory[len(lobbyChatHistory)-50:]
+	}
+	lobbyChatMu.Unlock()
+
+	msg := map[string]any{
+		"type":    "ANNOUNCEMENT",
+		"sender":  sender,
+		"message": message,
+		"time":    t,
 	}
 	clientsMu.RLock()
 	defer clientsMu.RUnlock()
@@ -523,7 +606,6 @@ func handleWebSocketUpgrade(w http.ResponseWriter, r *http.Request) {
 	clients[client.id] = client
 	clientsMu.Unlock()
 
-	// Send initial live lobby state right away.
 	_ = client.sendJSON(map[string]any{"type": "ROOM_LIST", "rooms": roomMgr.GetPublicRooms()})
 	if leagueMgr != nil {
 		_ = client.sendJSON(map[string]any{"type": "LEAGUE_UPDATE", "leaderboard": leagueMgr.GetLeaderboard()})
@@ -578,11 +660,16 @@ func main() {
 	if dataDir == "" {
 		dataDir = "data"
 	}
+	googleClientID = strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID"))
+	if googleClientID == "" {
+		googleClientID = "638671520740-3osgbhbengj1g7a2v0tf435ear72j0m2.apps.googleusercontent.com"
+	}
 	absStatic, err := filepath.Abs(staticDir)
 	if err != nil {
 		log.Fatalf("Invalid STATIC_DIR: %v", err)
 	}
 
+	authMgr = auth.NewManager(dataDir, os.Getenv("SUPER_ADMIN_EMAIL"))
 	leagueMgr = league.NewManager(dataDir)
 	roomMgr.SetOnGameEnd(func(r *room.Room) {
 		r.Mu.Lock()
@@ -626,10 +713,9 @@ func main() {
 
 	mux := http.NewServeMux()
 
+	// ---- Public APIs ----
 	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		writeJSON(w, http.StatusOK, map[string]any{
 			"status":    "ok",
 			"engine":    "go-authoritative",
 			"frontend":  "vue3",
@@ -637,18 +723,45 @@ func main() {
 		})
 	})
 
+	mux.HandleFunc("/api/auth/google", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "message": "Method not allowed"})
+			return
+		}
+		var req struct {
+			Credential string `json:"credential"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "Geçersiz istek."})
+			return
+		}
+		email, name, picture, err := auth.VerifyGoogleIDToken(req.Credential, googleClientID)
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "message": err.Error()})
+			return
+		}
+		user := authMgr.RecordGoogleLogin(email, name, picture)
+		token := authMgr.IssueToken(email)
+		recordLog("info", "GOOGLE_LOGIN", map[string]any{"email": email, "role": user.Role})
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "token": token, "user": user})
+	})
+
+	mux.HandleFunc("/api/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		u := extractUser(r)
+		if u == nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"success": false, "message": "Oturum geçersiz."})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "user": u})
+	})
+
 	mux.HandleFunc("/api/league", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"success":     true,
-			"leaderboard": leagueMgr.GetLeaderboard(),
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "leaderboard": leagueMgr.GetLeaderboard()})
 	})
 
 	mux.HandleFunc("/api/league/record", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "message": "Method not allowed"})
 			return
 		}
 		var req struct {
@@ -657,11 +770,11 @@ func main() {
 			PlayerSeat int    `json:"playerSeat"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "Invalid JSON", http.StatusBadRequest)
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "Invalid JSON"})
 			return
 		}
 		if strings.TrimSpace(req.PlayerName) == "" {
-			http.Error(w, "playerName required", http.StatusBadRequest)
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "playerName required"})
 			return
 		}
 		seat := req.PlayerSeat
@@ -679,9 +792,7 @@ func main() {
 		won := gameScore == maxScore && gameScore > 0
 		leagueMgr.RecordGame(req.PlayerName, awarded[seat], gameScore, won)
 		broadcastLeagueUpdate()
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		writeJSON(w, http.StatusOK, map[string]any{
 			"success":             true,
 			"awardedLeaguePoints": awarded[seat],
 			"leaderboard":         leagueMgr.GetLeaderboard(),
@@ -697,14 +808,198 @@ func main() {
 		entries := make([]logEntry, len(logBuffer[start:]))
 		copy(entries, logBuffer[start:])
 		logMu.Unlock()
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"success": true,
-			"count":   len(entries),
-			"logs":    entries,
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "count": len(entries), "logs": entries})
 	})
+
+	// ---- Protected Admin APIs ----
+	mux.HandleFunc("/api/admin/overview", requireAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		var mem runtime.MemStats
+		runtime.ReadMemStats(&mem)
+		clientsMu.RLock()
+		connCount := len(clients)
+		clientsMu.RUnlock()
+		allRooms := roomMgr.ListAllRoomsDetailed()
+		waitingCount, playingCount := 0, 0
+		for _, rm := range allRooms {
+			if rm["status"] == "WAITING" {
+				waitingCount++
+			} else if rm["status"] == "PLAYING" {
+				playingCount++
+			}
+		}
+		allUsers := authMgr.ListUsers()
+		adminCount := 0
+		for _, usr := range allUsers {
+			if auth.IsAdminRole(usr.Role) {
+				adminCount++
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success":          true,
+			"uptimeSeconds":    int64(time.Since(serverStartedAt).Seconds()),
+			"startedAt":        serverStartedAt.Format(time.RFC3339),
+			"memoryAllocMB":    float64(mem.Alloc) / (1024 * 1024),
+			"goroutines":       runtime.NumGoroutine(),
+			"connectedClients": connCount,
+			"totalRooms":       len(allRooms),
+			"waitingRooms":     waitingCount,
+			"playingRooms":     playingCount,
+			"registeredUsers":  len(allUsers),
+			"adminCount":       adminCount,
+			"leaguePlayers":    len(leagueMgr.GetLeaderboard()),
+			"superAdminEmail":  authMgr.SuperAdminEmail(),
+		})
+	}))
+
+	mux.HandleFunc("/api/admin/rooms", requireAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "rooms": roomMgr.ListAllRoomsDetailed()})
+	}))
+
+	mux.HandleFunc("/api/admin/rooms/close", requireAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "message": "Method not allowed"})
+			return
+		}
+		var req struct {
+			RoomID string `json:"roomId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "Invalid JSON"})
+			return
+		}
+		rid := strings.ToUpper(strings.TrimSpace(req.RoomID))
+		clientsMu.RLock()
+		var kicked []*wsClient
+		for _, c := range clients {
+			if c.roomID == rid {
+				kicked = append(kicked, c)
+			}
+		}
+		clientsMu.RUnlock()
+		for _, c := range kicked {
+			c.roomID = ""
+			c.seatIndex = -1
+			_ = c.sendJSON(map[string]any{"type": "ERROR", "message": "Oda yönetici tarafından kapatıldı."})
+		}
+		closed := roomMgr.ForceCloseRoom(rid)
+		broadcastRoomList()
+		recordLog("info", "ADMIN_CLOSE_ROOM", map[string]any{"admin": u.Email, "roomId": rid, "closed": closed})
+		writeJSON(w, http.StatusOK, map[string]any{"success": closed, "rooms": roomMgr.ListAllRoomsDetailed()})
+	}))
+
+	mux.HandleFunc("/api/admin/users", requireAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "users": authMgr.ListUsers()})
+	}))
+
+	mux.HandleFunc("/api/admin/users/role", requireSuperAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "message": "Method not allowed"})
+			return
+		}
+		var req struct {
+			Email string `json:"email"`
+			Role  string `json:"role"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "Invalid JSON"})
+			return
+		}
+		updated, err := authMgr.SetUserRole(req.Email, req.Role)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": err.Error()})
+			return
+		}
+		recordLog("info", "ADMIN_SET_ROLE", map[string]any{"by": u.Email, "target": updated.Email, "role": updated.Role})
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "user": updated, "users": authMgr.ListUsers()})
+	}))
+
+	mux.HandleFunc("/api/admin/league", requireAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "leaderboard": leagueMgr.GetLeaderboard()})
+	}))
+
+	mux.HandleFunc("/api/admin/league/update", requireAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "message": "Method not allowed"})
+			return
+		}
+		var req struct {
+			Name        string `json:"name"`
+			Points      int    `json:"points"`
+			GamesPlayed int    `json:"gamesPlayed"`
+			Wins        int    `json:"wins"`
+			BestScore   int    `json:"bestScore"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "Invalid JSON"})
+			return
+		}
+		if err := leagueMgr.UpdatePlayer(req.Name, req.Points, req.GamesPlayed, req.Wins, req.BestScore); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "Geçersiz oyuncu adı."})
+			return
+		}
+		broadcastLeagueUpdate()
+		recordLog("info", "ADMIN_LEAGUE_UPDATE", map[string]any{"admin": u.Email, "player": req.Name, "points": req.Points})
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "leaderboard": leagueMgr.GetLeaderboard()})
+	}))
+
+	mux.HandleFunc("/api/admin/league/delete", requireAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "message": "Method not allowed"})
+			return
+		}
+		var req struct {
+			Name string `json:"name"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "Invalid JSON"})
+			return
+		}
+		deleted := leagueMgr.DeletePlayer(req.Name)
+		broadcastLeagueUpdate()
+		recordLog("info", "ADMIN_LEAGUE_DELETE", map[string]any{"admin": u.Email, "player": req.Name, "deleted": deleted})
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "deleted": deleted, "leaderboard": leagueMgr.GetLeaderboard()})
+	}))
+
+	mux.HandleFunc("/api/admin/league/reset", requireAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "message": "Method not allowed"})
+			return
+		}
+		backup := leagueMgr.Reset()
+		broadcastLeagueUpdate()
+		recordLog("info", "ADMIN_LEAGUE_RESET", map[string]any{"admin": u.Email, "backup": backup})
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "backupFile": backup, "leaderboard": leagueMgr.GetLeaderboard()})
+	}))
+
+	mux.HandleFunc("/api/admin/logs", requireAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		logMu.Lock()
+		entries := make([]logEntry, len(logBuffer))
+		copy(entries, logBuffer)
+		logMu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"success": true, "logs": entries})
+	}))
+
+	mux.HandleFunc("/api/admin/announce", requireAdmin(func(w http.ResponseWriter, r *http.Request, u *auth.UserRecord) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"success": false, "message": "Method not allowed"})
+			return
+		}
+		var req struct {
+			Message string `json:"message"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "Invalid JSON"})
+			return
+		}
+		msg := strings.TrimSpace(req.Message)
+		if msg == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "Duyuru metni boş olamaz."})
+			return
+		}
+		broadcastAnnouncement(u.Name, msg)
+		recordLog("info", "ADMIN_ANNOUNCE", map[string]any{"admin": u.Email, "message": msg})
+		writeJSON(w, http.StatusOK, map[string]any{"success": true})
+	}))
 
 	mux.HandleFunc("/ws", handleWebSocketUpgrade)
 
@@ -736,7 +1031,7 @@ func main() {
 		http.ServeFile(w, r, fullPath)
 	})
 
-	log.Printf("Pronsoft King Go Authoritative Server running on :%s (static=%s, data=%s)", port, absStatic, dataDir)
+	log.Printf("Pronsoft King Go Authoritative Server running on :%s (static=%s, data=%s, superAdmin=%s)", port, absStatic, dataDir, authMgr.SuperAdminEmail())
 	if err := http.ListenAndServe(":"+port, mux); err != nil {
 		log.Fatalf("Server failed: %v", err)
 	}

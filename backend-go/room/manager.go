@@ -613,3 +613,69 @@ func (m *Manager) RoomSummary(r *Room) map[string]any {
 		"players":    players,
 	}
 }
+
+func (m *Manager) ListAllRoomsDetailed() []map[string]any {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]map[string]any, 0, len(m.rooms))
+	for _, r := range m.rooms {
+		r.Mu.Lock()
+		players := make([]map[string]any, 0, len(r.Players))
+		for _, p := range r.Players {
+			players = append(players, map[string]any{
+				"seatIndex": p.SeatIndex,
+				"name":      p.Name,
+				"isBot":     p.IsBot,
+				"connected": p.Connected,
+			})
+		}
+		dealNum := 0
+		contract := ""
+		phase := r.Status
+		if r.GameState != nil {
+			dealNum = r.GameState.DealNumber
+			phase = r.GameState.Phase
+			if r.GameState.CurrentContract != nil {
+				contract = *r.GameState.CurrentContract
+			}
+		}
+		out = append(out, map[string]any{
+			"roomId":          r.RoomID,
+			"status":          r.Status,
+			"visibility":      r.Visibility,
+			"totalDeals":      r.TotalDeals,
+			"dealNumber":      dealNum,
+			"phase":           phase,
+			"currentContract": contract,
+			"players":         players,
+			"chatCount":       len(r.ChatHistory),
+		})
+		r.Mu.Unlock()
+	}
+	return out
+}
+
+func (m *Manager) ForceCloseRoom(roomID string) bool {
+	m.mu.Lock()
+	r, exists := m.rooms[roomID]
+	if !exists {
+		m.mu.Unlock()
+		return false
+	}
+	delete(m.rooms, roomID)
+	m.mu.Unlock()
+
+	r.Mu.Lock()
+	if r.botTimer != nil {
+		r.botTimer.Stop()
+		r.botTimer = nil
+	}
+	for _, p := range r.Players {
+		if p.disconnectTimer != nil {
+			p.disconnectTimer.Stop()
+			p.disconnectTimer = nil
+		}
+	}
+	r.Mu.Unlock()
+	return true
+}
