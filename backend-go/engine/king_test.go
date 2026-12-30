@@ -1,141 +1,193 @@
 package engine
 
-import (
-	"testing"
-)
+import "testing"
 
-func TestCreateDeck(t *testing.T) {
+func TestCreateDeckAndDeal(t *testing.T) {
 	deck := CreateDeck()
 	if len(deck) != 52 {
-		t.Fatalf("Expected 52 cards, got %d", len(deck))
+		t.Fatalf("expected 52 cards, got %d", len(deck))
+	}
+
+	state := NewGame(20)
+	StartNewDeal(state)
+	for i := 0; i < 4; i++ {
+		if len(state.Hands[i]) != 13 {
+			t.Fatalf("player %d expected 13 cards, got %d", i, len(state.Hands[i]))
+		}
+	}
+	foundD2 := false
+	for _, c := range state.Hands[state.FirstDealStarter] {
+		if c.Suit == Diamonds && c.Rank == 2 {
+			foundD2 = true
+			break
+		}
+	}
+	if !foundD2 {
+		t.Fatalf("expected deal 1 starter (%d) to hold 2 of Diamonds", state.FirstDealStarter)
 	}
 }
 
-func TestNewGame(t *testing.T) {
-	game := NewGame(20)
-	if len(game.Players) != 4 {
-		t.Fatalf("Expected 4 players, got %d", len(game.Players))
-	}
-	for i, p := range game.Players {
-		if len(p.Hand) != 13 {
-			t.Errorf("Player %d expected 13 cards, got %d", i, len(p.Hand))
+func TestRifkiRedealSoloAceAndKing(t *testing.T) {
+	for _, rank := range []int{14, 13} {
+		state := NewGame(20)
+		StartNewDeal(state)
+		prevDeal := state.DealNumber
+		prevQuota := state.ContractQuotas[ContractRifki]
+		prevPen := state.PlayerChoices[state.SelectorIndex].PenaltiesRemaining
+
+		state.Hands = [4][]Card{
+			{{Suit: Hearts, Rank: rank}, {Suit: Spades, Rank: 2}},
+			{{Suit: Hearts, Rank: 2}, {Suit: Hearts, Rank: 3}},
+			{{Suit: Hearts, Rank: 4}, {Suit: Hearts, Rank: 5}},
+			{{Suit: Hearts, Rank: 6}, {Suit: Hearts, Rank: 7}},
+		}
+		if ApplyContract(state, ContractRifki) {
+			t.Fatalf("expected redeal for solo Heart rank %d", rank)
+		}
+		if state.Phase != "CONTRACT_SELECTION" || state.CurrentContract != nil {
+			t.Fatalf("expected CONTRACT_SELECTION and nil contract after redeal")
+		}
+		if state.DealNumber != prevDeal || state.ContractQuotas[ContractRifki] != prevQuota {
+			t.Fatalf("expected deal and quota unchanged after redeal")
+		}
+		if state.PlayerChoices[state.SelectorIndex].PenaltiesRemaining != prevPen {
+			t.Fatalf("expected selector penalty quota unchanged after redeal")
+		}
+		if state.LastAlert == nil || state.LastAlert.Type != "RIFKI_REDEAL" {
+			t.Fatalf("expected RIFKI_REDEAL alert")
+		}
+		for i := 0; i < 4; i++ {
+			if len(state.Hands[i]) != 13 {
+				t.Fatalf("expected 13 cards redealt to player %d, got %d", i, len(state.Hands[i]))
+			}
 		}
 	}
 }
 
-func TestGetLegalMoves(t *testing.T) {
-	game := NewGame(20)
-	game.ActiveContract = ContractElAlmaz
-	game.CurrentPlayer = 0
-
-	legal := GetLegalMoves(game, 0)
-	if len(legal) == 0 {
-		t.Errorf("Expected legal moves for player 0, got 0")
-	}
-}
-
-func TestEarlyTerminationCheck(t *testing.T) {
-	game := NewGame(20)
-	game.ActiveContract = ContractRifki
-	game.TrickCards = []TrickCard{
-		{PlayerIndex: 0, Card: Card{Suit: Hearts, Rank: 13, ID: "H13"}},
-	}
-	terminated := checkEarlyTermination(&game, 0)
-	if !terminated {
-		t.Errorf("Expected early termination on Rıfkı (King of Hearts)")
-	}
-}
-
-func TestRifkiRedealSoloAceOrKing(t *testing.T) {
-	game := NewGame(20)
-	game.Players[0].Hand = []Card{{Suit: Hearts, Rank: 14, ID: "H14"}, {Suit: Spades, Rank: 2, ID: "S2"}}
-	game.Players[1].Hand = []Card{{Suit: Hearts, Rank: 2, ID: "H2"}, {Suit: Hearts, Rank: 3, ID: "H3"}}
-	game.Players[2].Hand = []Card{{Suit: Hearts, Rank: 4, ID: "H4"}, {Suit: Hearts, Rank: 5, ID: "H5"}}
-	game.Players[3].Hand = []Card{{Suit: Hearts, Rank: 6, ID: "H6"}, {Suit: Hearts, Rank: 7, ID: "H7"}}
-
-	applied := ApplyContract(&game, ContractRifki)
-	if applied {
-		t.Fatalf("Expected Rıfkı to trigger redeal for solo Heart Ace")
-	}
-	if game.Phase != "contract_selection" {
-		t.Fatalf("Expected phase contract_selection after redeal, got %s", game.Phase)
-	}
-	if game.LastAlert == nil || game.LastAlert.Type != "RIFKI_REDEAL" {
-		t.Fatalf("Expected RIFKI_REDEAL alert")
-	}
-}
-
 func TestKozRuffBreaksTrumpAndNoRaiseAfterRuff(t *testing.T) {
-	game := NewGame(20)
-	game.ActiveContract = ContractKozSpades
-	game.TrumpSuit = Spades
-	game.Phase = "playing"
-	game.CurrentPlayer = 0
-	game.Players[0].Hand = []Card{{Suit: Diamonds, Rank: 7, ID: "D7"}}
-	game.Players[1].Hand = []Card{{Suit: Spades, Rank: 3, ID: "S3"}}
-	game.Players[2].Hand = []Card{{Suit: Diamonds, Rank: 14, ID: "D14"}, {Suit: Diamonds, Rank: 3, ID: "D3"}}
-	game.Players[3].Hand = []Card{{Suit: Diamonds, Rank: 5, ID: "D5"}}
+	state := NewGame(20)
+	state.CurrentContract = strPtr(ContractKoz)
+	state.TrumpSuit = strPtr(Spades)
+	state.Phase = "PLAYING"
+	state.Hands[0] = []Card{{Suit: Diamonds, Rank: 7}}
+	state.Hands[1] = []Card{{Suit: Spades, Rank: 3}}
+	state.Hands[2] = []Card{{Suit: Diamonds, Rank: 14}, {Suit: Diamonds, Rank: 3}}
+	state.Hands[3] = []Card{{Suit: Diamonds, Rank: 5}}
 
-	if !PlayCard(&game, Card{Suit: Diamonds, Rank: 7}) {
-		t.Fatalf("Expected lead card to be valid")
+	if ok, msg := PlayCard(state, 0, Card{Suit: Diamonds, Rank: 7}); !ok {
+		t.Fatalf("lead failed: %s", msg)
 	}
-	if game.TrumpBroken {
-		t.Fatalf("Expected trumpBroken false before ruff")
+	if state.TrumpBroken {
+		t.Fatalf("trumpBroken should be false before ruff")
 	}
-	if !PlayCard(&game, Card{Suit: Spades, Rank: 3}) {
-		t.Fatalf("Expected ruff card to be valid")
+	if ok, msg := PlayCard(state, 1, Card{Suit: Spades, Rank: 3}); !ok {
+		t.Fatalf("ruff failed: %s", msg)
 	}
-	if !game.TrumpBroken {
-		t.Fatalf("Expected trumpBroken true after ruff")
+	if !state.TrumpBroken {
+		t.Fatalf("trumpBroken should be true after ruff")
 	}
 
-	legal := GetLegalMoves(game, 2)
-	if len(legal) != 2 {
-		t.Fatalf("Expected no raise obligation after ruff (2 legal cards), got %d", len(legal))
+	legal2 := GetLegalMoves(state, 2)
+	if len(legal2) != 2 {
+		t.Fatalf("expected no raise obligation after ruff (2 moves), got %d", len(legal2))
+	}
+
+	PlayCard(state, 2, Card{Suit: Diamonds, Rank: 3})
+	PlayCard(state, 3, Card{Suit: Diamonds, Rank: 5})
+	if state.CurrentPlayer != 1 {
+		t.Fatalf("expected player 1 to win ruffed trick, got %d", state.CurrentPlayer)
+	}
+	state.Hands[1] = []Card{{Suit: Spades, Rank: 10}, {Suit: Clubs, Rank: 4}}
+	leadAfter := GetLegalMoves(state, 1)
+	if len(leadAfter) != 2 {
+		t.Fatalf("expected trump lead allowed after trumpBroken, got %+v", leadAfter)
 	}
 }
 
-func TestKozMandatoryUnderTrumpWhenVoid(t *testing.T) {
-	game := NewGame(20)
-	game.ActiveContract = ContractKozSpades
-	game.TrumpSuit = Spades
-	game.Phase = "playing"
-	game.TrickSuit = Diamonds
-	game.TrickCards = []TrickCard{
-		{PlayerIndex: 0, Card: Card{Suit: Diamonds, Rank: 7, ID: "D7"}},
-		{PlayerIndex: 1, Card: Card{Suit: Spades, Rank: 13, ID: "S13"}},
+func TestKozRaiseWhenNotRuffedAndMandatoryUnderTrump(t *testing.T) {
+	state := NewGame(20)
+	state.CurrentContract = strPtr(ContractKoz)
+	state.TrumpSuit = strPtr(Spades)
+	state.Phase = "PLAYING"
+	state.Table = []TrickEntry{{PlayerIndex: 0, Card: Card{Suit: Diamonds, Rank: 7}}}
+	state.Hands[1] = []Card{{Suit: Diamonds, Rank: 14}, {Suit: Diamonds, Rank: 3}}
+	legalRaise := GetLegalMoves(state, 1)
+	if len(legalRaise) != 1 || legalRaise[0].Rank != 14 {
+		t.Fatalf("expected mandatory raise D14, got %+v", legalRaise)
 	}
-	game.Players[2].Hand = []Card{{Suit: Spades, Rank: 3, ID: "S3"}, {Suit: Clubs, Rank: 5, ID: "C5"}}
 
-	legal := GetLegalMoves(game, 2)
-	if len(legal) != 1 || legal[0].Suit != Spades || legal[0].Rank != 3 {
-		t.Fatalf("Expected mandatory under-trump S3, got %+v", legal)
+	state.Table = []TrickEntry{
+		{PlayerIndex: 0, Card: Card{Suit: Diamonds, Rank: 7}},
+		{PlayerIndex: 1, Card: Card{Suit: Spades, Rank: 13}},
+	}
+	state.Hands[2] = []Card{{Suit: Spades, Rank: 3}, {Suit: Clubs, Rank: 5}}
+	legalUnder := GetLegalMoves(state, 2)
+	if len(legalUnder) != 1 || legalUnder[0].Suit != Spades || legalUnder[0].Rank != 3 {
+		t.Fatalf("expected mandatory under-trump S3, got %+v", legalUnder)
+	}
+
+	state.Hands[3] = []Card{{Suit: Spades, Rank: 14}, {Suit: Clubs, Rank: 5}}
+	legalOver := GetLegalMoves(state, 3)
+	if len(legalOver) != 1 || legalOver[0].Suit != Spades || legalOver[0].Rank != 14 {
+		t.Fatalf("expected mandatory over-trump S14, got %+v", legalOver)
 	}
 }
 
-func TestHeartsBrokenAndTracking(t *testing.T) {
-	game := NewGame(20)
-	game.ActiveContract = ContractKupaAlmaz
-	game.Phase = "playing"
-	game.CurrentPlayer = 0
-	game.Players[0].Hand = []Card{{Suit: Spades, Rank: 10, ID: "S10"}, {Suit: Hearts, Rank: 2, ID: "H2"}}
-	game.Players[1].Hand = []Card{{Suit: Hearts, Rank: 14, ID: "H14"}}
-	game.Players[2].Hand = []Card{{Suit: Hearts, Rank: 10, ID: "H10"}}
-	game.Players[3].Hand = []Card{{Suit: Spades, Rank: 2, ID: "S2"}}
+func TestHeartsBrokenAndTrackingAndEarlyEnd(t *testing.T) {
+	state := NewGame(20)
+	state.CurrentContract = strPtr(ContractKupaAlmaz)
+	state.Phase = "PLAYING"
+	state.Hands[0] = []Card{{Suit: Spades, Rank: 10}, {Suit: Hearts, Rank: 2}}
+	state.Hands[1] = []Card{{Suit: Hearts, Rank: 14}}
+	state.Hands[2] = []Card{{Suit: Hearts, Rank: 10}}
+	state.Hands[3] = []Card{{Suit: Spades, Rank: 2}}
 
-	before := GetLegalMoves(game, 0)
+	before := GetLegalMoves(state, 0)
 	if len(before) != 1 || before[0].Suit != Spades {
-		t.Fatalf("Expected Hearts blocked before broken, got %+v", before)
+		t.Fatalf("expected hearts blocked before broken, got %+v", before)
 	}
-	PlayCard(&game, Card{Suit: Spades, Rank: 10})
-	PlayCard(&game, Card{Suit: Hearts, Rank: 14})
-	if !game.HeartsBroken {
-		t.Fatalf("Expected HeartsBroken true after Heart discarded")
+	PlayCard(state, 0, Card{Suit: Spades, Rank: 10})
+	PlayCard(state, 1, Card{Suit: Hearts, Rank: 14})
+	if !state.HeartsBroken {
+		t.Fatalf("expected heartsBroken true after heart discarded")
 	}
-	PlayCard(&game, Card{Suit: Hearts, Rank: 10})
-	PlayCard(&game, Card{Suit: Spades, Rank: 2})
+	PlayCard(state, 2, Card{Suit: Hearts, Rank: 10})
+	PlayCard(state, 3, Card{Suit: Spades, Rank: 2})
 
-	if len(game.CurrentDealStats.HeartsCardsTaken[0]) != 2 {
-		t.Fatalf("Expected 2 hearts tracked for player 0, got %d", len(game.CurrentDealStats.HeartsCardsTaken[0]))
+	if len(state.CurrentDealStats.HeartsCardsTaken[0]) != 2 {
+		t.Fatalf("expected 2 hearts tracked, got %d", len(state.CurrentDealStats.HeartsCardsTaken[0]))
+	}
+	if state.LastCompletedTrick == nil || len(state.LastCompletedTrick.Cards) != 4 {
+		t.Fatalf("expected lastCompletedTrick with 4 cards")
+	}
+	after := GetLegalMoves(state, 0)
+	if len(after) != 1 || after[0].Suit != Hearts {
+		t.Fatalf("expected heart lead allowed after broken")
+	}
+}
+
+func TestMasterBotHeuristicsAndRifkiScoring(t *testing.T) {
+	leadState := NewGame(20)
+	leadState.CurrentContract = strPtr(ContractElAlmaz)
+	leadState.Hands[1] = []Card{{Suit: Spades, Rank: 14}, {Suit: Spades, Rank: 5}}
+	chosen := ChooseBotCard(leadState, 1)
+	if chosen == nil || chosen.Rank != 5 {
+		t.Fatalf("expected bot to avoid leading Ace in EL_ALMAZ, got %+v", chosen)
+	}
+
+	rifki := NewGame(20)
+	rifki.CurrentContract = strPtr(ContractRifki)
+	rifki.Phase = "PLAYING"
+	rifki.Hands[0] = []Card{{Suit: Hearts, Rank: 13}}
+	rifki.Hands[1] = []Card{{Suit: Hearts, Rank: 2}}
+	rifki.Hands[2] = []Card{{Suit: Hearts, Rank: 3}}
+	rifki.Hands[3] = []Card{{Suit: Hearts, Rank: 4}}
+	rifki.HeartsBroken = true
+	PlayCard(rifki, 0, Card{Suit: Hearts, Rank: 13})
+	PlayCard(rifki, 1, Card{Suit: Hearts, Rank: 2})
+	PlayCard(rifki, 2, Card{Suit: Hearts, Rank: 3})
+	PlayCard(rifki, 3, Card{Suit: Hearts, Rank: 4})
+	if rifki.Phase != "DEAL_END" || rifki.Scores[0] != -320 {
+		t.Fatalf("expected RIFKI early end with -320 for player 0, got phase=%s score=%d", rifki.Phase, rifki.Scores[0])
 	}
 }

@@ -31,3 +31,7 @@ Bot Kuzey üst ortada, Bot Batı sol ortada, Bot Doğu sağ ortada; masaya atıl
 ## Faz 12 — Modern Giriş/Lobi Akışı, Google OAuth Hazırlığı & Mobil Responsive Tasarım — tamamlandı
 
 Doğrudan masa yerine Google ile Giriş / Misafir Girişi ekranı, Tekli (AI) veya Online Çok Oyunculu mod seçimi, Oda/Masa Lobisi ve cep telefonu uyumlu responsive tasarım.
+
+## Faz 15 — Go Authoritative Backend + Vue 3 Production Göçü — tamamlandı
+
+Sıfır harici bağımlılıklı Go WebSocket sunucusu (`backend-go/`), thread-safe oda yönetimi (`REJOIN_ROOM`, sohbet, 60sn bot devralma), tam Türk King kural motoru (Rıfkı yeniden dağıtım, Koz çakma/yükseltme kuralları, Kupa kırılma, canlı kart takibi), Vue 3 + TypeScript + Vite arayüzü (`frontend-vue/`) ve canlı sunucu geçişi.

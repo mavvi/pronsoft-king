@@ -1,14 +1,15 @@
 package engine
 
 import (
+	"fmt"
 	"math/rand"
 	"sort"
 	"strconv"
-	"strings"
+	"sync/atomic"
 	"time"
 )
 
-// Suit definitions
+// Suit constants
 const (
 	Spades   = "S" // Maça
 	Hearts   = "H" // Kupa
@@ -16,7 +17,7 @@ const (
 	Clubs    = "C" // Sinek
 )
 
-// Contract definitions
+// Contract constants
 const (
 	ContractElAlmaz    = "EL_ALMAZ"
 	ContractKupaAlmaz  = "KUPA_ALMAZ"
@@ -24,48 +25,59 @@ const (
 	ContractKizAlmaz   = "KIZ_ALMAZ"
 	ContractRifki      = "RIFKI"
 	ContractSonIki     = "SON_IKI"
-	ContractKozSpades  = "KOZ_S"
-	ContractKozHearts  = "KOZ_H"
-	ContractKozDiams   = "KOZ_D"
-	ContractKozClubs   = "KOZ_C"
+	ContractKoz        = "KOZ"
+	ContractKozSpade   = "KOZ_SPADE"
+	ContractKozHeart   = "KOZ_HEART"
+	ContractKozDiamond = "KOZ_DIAMOND"
+	ContractKozClub    = "KOZ_CLUB"
 )
+
+var (
+	idCounter uint64
+	rng       = rand.New(rand.NewSource(time.Now().UnixNano()))
+)
+
+func nextID(prefix string) string {
+	n := atomic.AddUint64(&idCounter, 1)
+	return fmt.Sprintf("%s-%d-%d", prefix, time.Now().UnixMilli(), n)
+}
+
+func strPtr(s string) *string { return &s }
+
+// ContractNames returns Turkish names for contract codes.
+var ContractNames = map[string]string{
+	ContractElAlmaz:    "El Almaz",
+	ContractKupaAlmaz:  "Kupa Almaz",
+	ContractErkekAlmaz: "Erkek Almaz",
+	ContractKizAlmaz:   "Kız Almaz",
+	ContractRifki:      "Rıfkı",
+	ContractSonIki:     "Son İki",
+	ContractKoz:        "Koz",
+	ContractKozSpade:   "Maça Koz",
+	ContractKozHeart:   "Kupa Koz",
+	ContractKozDiamond: "Karo Koz",
+	ContractKozClub:    "Sinek Koz",
+}
 
 type Card struct {
 	Suit string `json:"suit"`
 	Rank int    `json:"rank"` // 2..14 (J=11, Q=12, K=13, A=14)
-	ID   string `json:"id"`   // e.g. "H14", "S13"
 }
 
-type TrickCard struct {
+type TrickEntry struct {
 	PlayerIndex int  `json:"playerIndex"`
 	Card        Card `json:"card"`
 }
 
-type PlayerState struct {
-	Index int    `json:"index"`
-	Name  string `json:"name"`
-	Hand  []Card `json:"hand"`
-	Score int    `json:"score"`
-}
-
-type DealStats struct {
-	HeartsTaken             [4]int    `json:"heartsTaken"`
-	HeartsCardsTaken        [4][]Card `json:"heartsCardsTaken"`
-	KingsAndJacksTaken      [4]int    `json:"kingsAndJacksTaken"`
-	KingsAndJacksCardsTaken [4][]Card `json:"kingsAndJacksCardsTaken"`
-	QueensTaken             [4]int    `json:"queensTaken"`
-	QueensCardsTaken        [4][]Card `json:"queensCardsTaken"`
-	RifkiTakenBy            *int      `json:"rifkiTakenBy"`
-	LastTwoTricksTakers     []int     `json:"lastTwoTricksTakers"`
-}
-
 type CompletedTrick struct {
-	TrickNumber int         `json:"trickNumber"`
-	Cards       []TrickCard `json:"cards"`
-	WinnerIndex int         `json:"winnerIndex"`
+	ID          string       `json:"id"`
+	TrickNumber int          `json:"trickNumber"`
+	Cards       []TrickEntry `json:"cards"`
+	WinnerIndex int          `json:"winnerIndex"`
 }
 
 type GameAlert struct {
+	ID          string `json:"id"`
 	Type        string `json:"type"`
 	PlayerIndex int    `json:"playerIndex"`
 	PlayerName  string `json:"playerName"`
@@ -79,51 +91,116 @@ type PlayerChoice struct {
 	ChosenContracts    []string `json:"chosenContracts"`
 }
 
-type GameState struct {
-	Phase              string                  `json:"phase"` // "contract_selection", "playing", "deal_summary", "game_over"
-	TotalDeals         int                     `json:"totalDeals"`
-	CurrentDeal        int                     `json:"currentDeal"`
-	TrickNumber        int                     `json:"trickNumber"`
-	DealerIndex        int                     `json:"dealerIndex"`
-	SelectorIndex      int                     `json:"selectorIndex"`
-	ActiveContract     string                  `json:"activeContract"`
-	TrumpSuit          string                  `json:"trumpSuit"`
-	TrickSuit          string                  `json:"trickSuit"`
-	TrumpBroken        bool                    `json:"trumpBroken"`
-	HeartsBroken       bool                    `json:"heartsBroken"`
-	CurrentPlayer      int                     `json:"currentPlayer"`
-	TrickCards         []TrickCard             `json:"trickCards"`
-	TricksTaken        [4]int                  `json:"tricksTaken"`
-	Players            []PlayerState           `json:"players"`
-	ContractCounts     map[int]map[string]int  `json:"contractCounts"`
-	ContractQuotas     map[string]int          `json:"contractQuotas"`
-	PlayerChoices      [4]PlayerChoice         `json:"playerChoices"`
-	CurrentDealStats   DealStats               `json:"currentDealStats"`
-	LastCompletedTrick *CompletedTrick         `json:"lastCompletedTrick"`
-	LastAlert          *GameAlert              `json:"lastAlert"`
-	TrickHistory       [][]TrickCard           `json:"trickHistory"`
-	LeadPlayer         int                     `json:"leadPlayer"`
-	Message            string                  `json:"message"`
+type DealHistoryEntry struct {
+	DealNumber       int    `json:"dealNumber"`
+	Selector         int    `json:"selector"`
+	Contract         string `json:"contract"`
+	Scores           [4]int `json:"scores"`
+	CumulativeScores [4]int `json:"cumulativeScores"`
 }
 
-// CreateDeck returns a fresh 52-card shuffled deck
+type DealStats struct {
+	HeartsTaken             [4]int    `json:"heartsTaken"`
+	HeartsCardsTaken        [4][]Card `json:"heartsCardsTaken"`
+	KingsAndJacksTaken      [4]int    `json:"kingsAndJacksTaken"`
+	KingsAndJacksCardsTaken [4][]Card `json:"kingsAndJacksCardsTaken"`
+	QueensTaken             [4]int    `json:"queensTaken"`
+	QueensCardsTaken        [4][]Card `json:"queensCardsTaken"`
+	RifkiTakenBy            *int      `json:"rifkiTakenBy"`
+	LastTwoTricksTakers     []int     `json:"lastTwoTricksTakers"`
+}
+
+type GameState struct {
+	TotalDeals         int                `json:"totalDeals"`
+	DealNumber         int                `json:"dealNumber"`
+	Players            [4]string          `json:"players"`
+	Scores             [4]int             `json:"scores"`
+	History            []DealHistoryEntry `json:"history"`
+	Phase              string             `json:"phase"` // CONTRACT_SELECTION, PLAYING, DEAL_END, GAME_END
+	SelectorIndex      int                `json:"selectorIndex"`
+	FirstDealStarter   int                `json:"firstDealStarter"`
+	CurrentPlayer      int                `json:"currentPlayer"`
+	TrickNumber        int                `json:"trickNumber"`
+	Table              []TrickEntry       `json:"table"`
+	LastCompletedTrick *CompletedTrick    `json:"lastCompletedTrick"`
+	TrumpBroken        bool               `json:"trumpBroken"`
+	HeartsBroken       bool               `json:"heartsBroken"`
+	LastAlert          *GameAlert         `json:"lastAlert"`
+	CurrentContract    *string            `json:"currentContract"`
+	TrumpSuit          *string            `json:"trumpSuit"`
+	Hands              [4][]Card          `json:"hands"`
+	TricksTaken        [4]int             `json:"tricksTaken"`
+	ContractQuotas     map[string]int     `json:"contractQuotas"`
+	PlayerChoices      [4]PlayerChoice    `json:"playerChoices"`
+	CurrentDealStats   DealStats          `json:"currentDealStats"`
+}
+
+func suitOrder(suit string) int {
+	switch suit {
+	case Spades:
+		return 0
+	case Hearts:
+		return 1
+	case Clubs:
+		return 2
+	case Diamonds:
+		return 3
+	default:
+		return 4
+	}
+}
+
+func suitName(suit string) string {
+	switch suit {
+	case Spades:
+		return "Maça"
+	case Hearts:
+		return "Kupa"
+	case Diamonds:
+		return "Karo"
+	case Clubs:
+		return "Sinek"
+	default:
+		return suit
+	}
+}
+
+// CreateDeck builds a standard 52-card deck.
 func CreateDeck() []Card {
 	suits := []string{Spades, Hearts, Diamonds, Clubs}
 	deck := make([]Card, 0, 52)
 	for _, s := range suits {
 		for r := 2; r <= 14; r++ {
-			deck = append(deck, Card{Suit: s, Rank: r, ID: suitRankToID(s, r)})
+			deck = append(deck, Card{Suit: s, Rank: r})
 		}
 	}
-	rGen := rand.New(rand.NewSource(time.Now().UnixNano()))
-	rGen.Shuffle(len(deck), func(i, j int) {
-		deck[i], deck[j] = deck[j], deck[i]
-	})
 	return deck
 }
 
-func suitRankToID(suit string, rank int) string {
-	return suit + strconv.Itoa(rank)
+// ShuffleDeck returns a shuffled copy of deck.
+func ShuffleDeck(deck []Card) []Card {
+	d := make([]Card, len(deck))
+	copy(d, deck)
+	r := rand.New(rand.NewSource(time.Now().UnixNano() + int64(atomic.AddUint64(&idCounter, 1))))
+	r.Shuffle(len(d), func(i, j int) {
+		d[i], d[j] = d[j], d[i]
+	})
+	return d
+}
+
+func sortHand(hand []Card) {
+	sort.Slice(hand, func(i, j int) bool {
+		if suitOrder(hand[i].Suit) != suitOrder(hand[j].Suit) {
+			return suitOrder(hand[i].Suit) < suitOrder(hand[j].Suit)
+		}
+		return hand[i].Rank > hand[j].Rank
+	})
+}
+
+func sortCardsDesc(cards []Card) {
+	sort.Slice(cards, func(i, j int) bool {
+		return cards[i].Rank > cards[j].Rank
+	})
 }
 
 func newEmptyDealStats() DealStats {
@@ -135,8 +212,21 @@ func newEmptyDealStats() DealStats {
 	}
 }
 
-// NewGame initializes a new King game state
-func NewGame(totalDeals int) GameState {
+func dealSortedHands(state *GameState) {
+	deck := ShuffleDeck(CreateDeck())
+	for i := 0; i < 4; i++ {
+		h := make([]Card, 13)
+		copy(h, deck[i*13:(i+1)*13])
+		sortHand(h)
+		state.Hands[i] = h
+	}
+}
+
+// NewGame initializes a new game state (20 deals standard or 8 deals quick).
+func NewGame(totalDeals int) *GameState {
+	if totalDeals != 8 {
+		totalDeals = 20
+	}
 	quotaMax := 2
 	penaltiesCount := 3
 	trumpsCount := 2
@@ -146,99 +236,84 @@ func NewGame(totalDeals int) GameState {
 		trumpsCount = 1
 	}
 
-	deck := CreateDeck()
-	players := make([]PlayerState, 4)
-	names := []string{"Siz", "Bot Batı", "Bot Kuzey", "Bot Doğu"}
-
+	var choices [4]PlayerChoice
 	for i := 0; i < 4; i++ {
-		hand := make([]Card, 13)
-		copy(hand, deck[i*13:(i+1)*13])
-		sortHand(hand)
-		players[i] = PlayerState{
-			Index: i,
-			Name:  names[i],
-			Hand:  hand,
-			Score: 0,
-		}
-	}
-
-	contractCounts := make(map[int]map[string]int)
-	var playerChoices [4]PlayerChoice
-	for i := 0; i < 4; i++ {
-		contractCounts[i] = map[string]int{
-			ContractElAlmaz:    0,
-			ContractKupaAlmaz:  0,
-			ContractErkekAlmaz: 0,
-			ContractKizAlmaz:   0,
-			ContractRifki:      0,
-			ContractSonIki:     0,
-			ContractKozSpades:  0,
-			ContractKozHearts:  0,
-			ContractKozDiams:   0,
-			ContractKozClubs:   0,
-		}
-		playerChoices[i] = PlayerChoice{
+		choices[i] = PlayerChoice{
 			PenaltiesRemaining: penaltiesCount,
 			TrumpsRemaining:    trumpsCount,
 			ChosenContracts:    []string{},
 		}
 	}
 
-	contractQuotas := map[string]int{
-		ContractElAlmaz:    quotaMax,
-		ContractKupaAlmaz:  quotaMax,
-		ContractErkekAlmaz: quotaMax,
-		ContractKizAlmaz:   quotaMax,
-		ContractRifki:      quotaMax,
-		ContractSonIki:     quotaMax,
-		"KOZ":              quotaMax * 2,
-	}
-
-	return GameState{
-		Phase:            "contract_selection",
+	return &GameState{
 		TotalDeals:       totalDeals,
-		CurrentDeal:      1,
-		TrickNumber:      1,
-		DealerIndex:      0,
+		DealNumber:       0,
+		Players:          [4]string{"Siz", "Bot Batı", "Bot Kuzey", "Bot Doğu"},
+		History:          []DealHistoryEntry{},
+		Phase:            "CONTRACT_SELECTION",
 		SelectorIndex:    0,
-		ActiveContract:   "",
-		TrumpSuit:        "",
-		TrickSuit:        "",
-		TrumpBroken:      false,
-		HeartsBroken:     false,
+		FirstDealStarter: 0,
 		CurrentPlayer:    0,
-		TrickCards:       []TrickCard{},
-		Players:          players,
-		ContractCounts:   contractCounts,
-		ContractQuotas:   contractQuotas,
-		PlayerChoices:    playerChoices,
+		TrickNumber:      1,
+		Table:            []TrickEntry{},
+		Hands:            [4][]Card{{}, {}, {}, {}},
+		ContractQuotas: map[string]int{
+			ContractElAlmaz:    quotaMax,
+			ContractKupaAlmaz:  quotaMax,
+			ContractErkekAlmaz: quotaMax,
+			ContractKizAlmaz:   quotaMax,
+			ContractRifki:      quotaMax,
+			ContractSonIki:     quotaMax,
+			ContractKoz:        quotaMax * 2,
+		},
+		PlayerChoices:    choices,
 		CurrentDealStats: newEmptyDealStats(),
-		TrickHistory:     [][]TrickCard{},
-		LeadPlayer:       0,
-		Message:          "Kontrat seçimi bekleniyor.",
 	}
 }
 
-func sortHand(hand []Card) {
-	sort.Slice(hand, func(i, j int) bool {
-		if hand[i].Suit == hand[j].Suit {
-			return hand[i].Rank > hand[j].Rank
+// StartNewDeal advances DealNumber, deals 13 sorted cards per player, and resets deal state.
+func StartNewDeal(state *GameState) *GameState {
+	state.DealNumber++
+	if state.DealNumber > state.TotalDeals {
+		state.Phase = "GAME_END"
+		return state
+	}
+
+	dealSortedHands(state)
+
+	if state.DealNumber == 1 {
+		state.FirstDealStarter = 0
+		for i := 0; i < 4; i++ {
+			for _, c := range state.Hands[i] {
+				if c.Suit == Diamonds && c.Rank == 2 {
+					state.FirstDealStarter = i
+					break
+				}
+			}
 		}
-		return hand[i].Suit < hand[j].Suit
-	})
+	}
+
+	state.SelectorIndex = (state.FirstDealStarter + state.DealNumber - 1) % 4
+	state.CurrentPlayer = state.SelectorIndex
+	state.TrickNumber = 1
+	state.Table = []TrickEntry{}
+	state.LastCompletedTrick = nil
+	state.TrumpBroken = false
+	state.HeartsBroken = false
+	state.LastAlert = nil
+	state.CurrentContract = nil
+	state.TrumpSuit = nil
+	state.Phase = "CONTRACT_SELECTION"
+	state.TricksTaken = [4]int{}
+	state.CurrentDealStats = newEmptyDealStats()
+	return state
 }
 
-func sortCardsDesc(cards []Card) {
-	sort.Slice(cards, func(i, j int) bool {
-		return cards[i].Rank > cards[j].Rank
-	})
-}
-
-// CheckRifkiRedeal checks whether any player holds exactly one Heart and it is Ace (14) or King (13).
-func CheckRifkiRedeal(players []PlayerState) (bool, int, Card) {
-	for i, p := range players {
+// CheckRifkiRedeal detects whether any player has a single Heart and it is Ace (14) or King (13).
+func CheckRifkiRedeal(hands [4][]Card) (bool, int, Card) {
+	for i := 0; i < 4; i++ {
 		var hearts []Card
-		for _, c := range p.Hand {
+		for _, c := range hands[i] {
 			if c.Suit == Hearts {
 				hearts = append(hearts, c)
 			}
@@ -250,131 +325,251 @@ func CheckRifkiRedeal(players []PlayerState) (bool, int, Card) {
 	return false, -1, Card{}
 }
 
-// RedealCurrentDeal reshuffles and redeals 13 cards to each player without changing CurrentDeal or SelectorIndex.
-func RedealCurrentDeal(state *GameState) {
-	deck := CreateDeck()
-	for i := 0; i < 4; i++ {
-		hand := make([]Card, 13)
-		copy(hand, deck[i*13:(i+1)*13])
-		sortHand(hand)
-		state.Players[i].Hand = hand
-	}
+// RedealCurrentDeal reshuffles cards without incrementing DealNumber or changing SelectorIndex.
+func RedealCurrentDeal(state *GameState) *GameState {
+	dealSortedHands(state)
 	state.CurrentPlayer = state.SelectorIndex
-	state.LeadPlayer = state.SelectorIndex
 	state.TrickNumber = 1
-	state.TrickCards = []TrickCard{}
-	state.TrickSuit = ""
-	state.TrickHistory = [][]TrickCard{}
-	state.TricksTaken = [4]int{}
+	state.Table = []TrickEntry{}
+	state.LastCompletedTrick = nil
 	state.TrumpBroken = false
 	state.HeartsBroken = false
-	state.ActiveContract = ""
-	state.TrumpSuit = ""
-	state.Phase = "contract_selection"
+	state.CurrentContract = nil
+	state.TrumpSuit = nil
+	state.Phase = "CONTRACT_SELECTION"
+	state.TricksTaken = [4]int{}
 	state.CurrentDealStats = newEmptyDealStats()
-	state.LastCompletedTrick = nil
+	return state
 }
 
-// ApplyContract validates Rıfkı redeal rule, applies contract quotas, and transitions to "playing".
-func ApplyContract(state *GameState, contract string) bool {
+// GetAvailableContracts returns selectable contract codes for playerIndex.
+func GetAvailableContracts(state *GameState, playerIndex int) []string {
+	pc := state.PlayerChoices[playerIndex]
+	avail := []string{}
+	penaltyKeys := []string{
+		ContractElAlmaz, ContractKupaAlmaz, ContractErkekAlmaz,
+		ContractKizAlmaz, ContractRifki, ContractSonIki,
+	}
+
+	if pc.PenaltiesRemaining > 0 {
+		for _, k := range penaltyKeys {
+			if state.ContractQuotas[k] > 0 {
+				avail = append(avail, k)
+			}
+		}
+	}
+
+	if pc.TrumpsRemaining > 0 && state.ContractQuotas[ContractKoz] > 0 {
+		avail = append(avail, ContractKozSpade, ContractKozHeart, ContractKozDiamond, ContractKozClub)
+	}
+
+	if len(avail) == 0 {
+		avail = append(avail, ContractKozSpade, ContractKozHeart, ContractKozDiamond, ContractKozClub)
+	}
+	return avail
+}
+
+func containsStr(list []string, target string) bool {
+	for _, s := range list {
+		if s == target {
+			return true
+		}
+	}
+	return false
+}
+
+// RecommendContract suggests the best contract for playerIndex based on hand strength.
+func RecommendContract(state *GameState, playerIndex int) string {
+	avail := GetAvailableContracts(state, playerIndex)
+	if len(avail) == 0 {
+		return ContractKozSpade
+	}
+	hand := state.Hands[playerIndex]
+	highCardCount := 0
+	lowCardCount := 0
+	heartCount := 0
+	hasRifkiKing := false
+	for _, c := range hand {
+		if c.Rank >= 12 {
+			highCardCount++
+		}
+		if c.Rank <= 7 {
+			lowCardCount++
+		}
+		if c.Suit == Hearts {
+			heartCount++
+			if c.Rank == 13 {
+				hasRifkiKing = true
+			}
+		}
+	}
+
+	type kozCand struct {
+		code string
+		suit string
+	}
+	allKoz := []kozCand{
+		{ContractKozSpade, Spades},
+		{ContractKozHeart, Hearts},
+		{ContractKozDiamond, Diamonds},
+		{ContractKozClub, Clubs},
+	}
+	var kozAvail []kozCand
+	for _, k := range allKoz {
+		if containsStr(avail, k.code) {
+			kozAvail = append(kozAvail, k)
+		}
+	}
+
+	if highCardCount >= 4 && len(kozAvail) > 0 {
+		best := kozAvail[0]
+		bestScore := -1
+		for _, cand := range kozAvail {
+			score := 0
+			for _, c := range hand {
+				if c.Suit == cand.suit {
+					score += 2
+					if c.Rank >= 11 {
+						score++
+					}
+				}
+			}
+			if score > bestScore {
+				bestScore = score
+				best = cand
+			}
+		}
+		return best.code
+	}
+
+	if heartCount <= 2 && containsStr(avail, ContractKupaAlmaz) {
+		return ContractKupaAlmaz
+	}
+	if !hasRifkiKing && heartCount <= 3 && containsStr(avail, ContractRifki) {
+		return ContractRifki
+	}
+	if lowCardCount >= 6 && containsStr(avail, ContractElAlmaz) {
+		return ContractElAlmaz
+	}
+	for _, pref := range []string{ContractKizAlmaz, ContractErkekAlmaz, ContractElAlmaz} {
+		if containsStr(avail, pref) {
+			return pref
+		}
+	}
+	return avail[0]
+}
+
+// ChooseBotContract selects a contract for a bot seat.
+func ChooseBotContract(state *GameState, botIndex int) string {
+	return RecommendContract(state, botIndex)
+}
+
+// ApplyContract validates Rıfkı redeal rule, deducts quotas, and enters PLAYING phase.
+// Returns true if the contract took effect, false if Rıfkı triggered a redeal.
+func ApplyContract(state *GameState, contractCode string) bool {
 	state.LastAlert = nil
-	normalized := contract
-	trump := ""
-	switch contract {
-	case ContractKozSpades, "KOZ_SPADE", "KOZ":
-		normalized = ContractKozSpades
-		trump = Spades
-	case ContractKozHearts, "KOZ_HEART":
-		normalized = ContractKozHearts
-		trump = Hearts
-	case ContractKozDiams, "KOZ_DIAMOND":
-		normalized = ContractKozDiams
-		trump = Diamonds
-	case ContractKozClubs, "KOZ_CLUB":
-		normalized = ContractKozClubs
-		trump = Clubs
+	normalized := contractCode
+	var trump *string
+
+	switch contractCode {
+	case ContractKozSpade, "KOZ_S", ContractKoz:
+		normalized = ContractKoz
+		trump = strPtr(Spades)
+	case ContractKozHeart, "KOZ_H":
+		normalized = ContractKoz
+		trump = strPtr(Hearts)
+	case ContractKozDiamond, "KOZ_D":
+		normalized = ContractKoz
+		trump = strPtr(Diamonds)
+	case ContractKozClub, "KOZ_C":
+		normalized = ContractKoz
+		trump = strPtr(Clubs)
 	}
 
 	if normalized == ContractRifki {
-		if invalid, pIdx, card := CheckRifkiRedeal(state.Players); invalid {
+		if invalid, pIdx, card := CheckRifkiRedeal(state.Hands); invalid {
 			cardName := "Kupa Papazı (♥K)"
 			if card.Rank == 14 {
 				cardName = "Kupa Ası (♥A)"
 			}
-			playerName := state.Players[pIdx].Name
+			playerName := state.Players[pIdx]
+			if playerName == "" {
+				playerName = "Oyuncu " + strconv.Itoa(pIdx+1)
+			}
 			RedealCurrentDeal(state)
-			msg := "Rıfkı iptal edildi! " + playerName + " oyuncusunda tek kupa olarak " + cardName + " geldi. Kağıtlar yeniden dağıtıldı, kontrat tekrar seçilecek."
 			state.LastAlert = &GameAlert{
+				ID:          nextID("alert"),
 				Type:        "RIFKI_REDEAL",
 				PlayerIndex: pIdx,
 				PlayerName:  playerName,
 				Card:        card,
-				Message:     msg,
+				Message:     fmt.Sprintf("Rıfkı iptal edildi! %s oyuncusunda tek kupa olarak %s geldi. Kağıtlar yeniden dağıtıldı, kontrat tekrar seçilecek.", playerName, cardName),
 			}
-			state.Message = msg
 			return false
 		}
 	}
 
-	state.ActiveContract = normalized
+	state.CurrentContract = strPtr(normalized)
 	state.TrumpSuit = trump
-	state.Phase = "playing"
-	state.CurrentPlayer = state.SelectorIndex
-	state.LeadPlayer = state.SelectorIndex
-	state.TrickNumber = 1
-	state.TrickCards = []TrickCard{}
-	state.TrickSuit = ""
-	state.TrickHistory = [][]TrickCard{}
-	state.TricksTaken = [4]int{}
-	state.TrumpBroken = false
-	state.HeartsBroken = false
-	state.CurrentDealStats = newEmptyDealStats()
-	state.LastCompletedTrick = nil
 
-	if state.ContractQuotas != nil {
-		if isTrumpContract(normalized) {
-			if state.ContractQuotas["KOZ"] > 0 {
-				state.ContractQuotas["KOZ"]--
-			}
-		} else if state.ContractQuotas[normalized] > 0 {
-			state.ContractQuotas[normalized]--
-		}
-	}
-
-	if state.ContractCounts != nil && state.ContractCounts[state.SelectorIndex] != nil {
-		state.ContractCounts[state.SelectorIndex][normalized]++
+	if q, ok := state.ContractQuotas[normalized]; ok && q > 0 {
+		state.ContractQuotas[normalized] = q - 1
 	}
 
 	sel := state.SelectorIndex
-	if sel >= 0 && sel < 4 {
-		if isTrumpContract(normalized) {
-			if state.PlayerChoices[sel].TrumpsRemaining > 0 {
-				state.PlayerChoices[sel].TrumpsRemaining--
-			}
-		} else {
-			if state.PlayerChoices[sel].PenaltiesRemaining > 0 {
-				state.PlayerChoices[sel].PenaltiesRemaining--
-			}
+	if normalized == ContractKoz {
+		if state.PlayerChoices[sel].TrumpsRemaining > 0 {
+			state.PlayerChoices[sel].TrumpsRemaining--
 		}
-		state.PlayerChoices[sel].ChosenContracts = append(state.PlayerChoices[sel].ChosenContracts, normalized)
+	} else {
+		if state.PlayerChoices[sel].PenaltiesRemaining > 0 {
+			state.PlayerChoices[sel].PenaltiesRemaining--
+		}
 	}
+	state.PlayerChoices[sel].ChosenContracts = append(state.PlayerChoices[sel].ChosenContracts, contractCode)
 
-	state.Message = "Oyun başladı! İlk löve oynanıyor."
+	state.Phase = "PLAYING"
+	state.CurrentPlayer = state.SelectorIndex
+	state.TrickNumber = 1
+	state.Table = []TrickEntry{}
+	state.LastCompletedTrick = nil
+	state.TrumpBroken = false
+	state.HeartsBroken = false
+	state.TricksTaken = [4]int{}
+	state.CurrentDealStats = newEmptyDealStats()
 	return true
 }
 
-// GetLegalMoves returns legal cards for a player given game state
-func GetLegalMoves(state GameState, playerIndex int) []Card {
-	player := state.Players[playerIndex]
-	if len(player.Hand) == 0 {
+func currentContractVal(state *GameState) string {
+	if state.CurrentContract == nil {
+		return ""
+	}
+	return *state.CurrentContract
+}
+
+func trumpSuitVal(state *GameState) string {
+	if state.TrumpSuit == nil {
+		return ""
+	}
+	return *state.TrumpSuit
+}
+
+// GetLegalMoves enforces full Turkish King rules.
+func GetLegalMoves(state *GameState, playerIndex int) []Card {
+	hand := state.Hands[playerIndex]
+	if len(hand) == 0 {
 		return []Card{}
 	}
 
-	// Leading a new trick
-	if len(state.TrickCards) == 0 {
-		if (state.ActiveContract == ContractKupaAlmaz || state.ActiveContract == ContractRifki) && !state.HeartsBroken {
+	contract := currentContractVal(state)
+	trump := trumpSuitVal(state)
+	table := state.Table
+
+	// Leading a trick
+	if len(table) == 0 {
+		if (contract == ContractRifki || contract == ContractKupaAlmaz) && !state.HeartsBroken {
 			var nonHearts []Card
-			for _, c := range player.Hand {
+			for _, c := range hand {
 				if c.Suit != Hearts {
 					nonHearts = append(nonHearts, c)
 				}
@@ -383,10 +578,10 @@ func GetLegalMoves(state GameState, playerIndex int) []Card {
 				return nonHearts
 			}
 		}
-		if isTrumpContract(state.ActiveContract) && !state.TrumpBroken {
+		if contract == ContractKoz && !state.TrumpBroken {
 			var nonTrumps []Card
-			for _, c := range player.Hand {
-				if c.Suit != state.TrumpSuit {
+			for _, c := range hand {
+				if c.Suit != trump {
 					nonTrumps = append(nonTrumps, c)
 				}
 			}
@@ -394,69 +589,68 @@ func GetLegalMoves(state GameState, playerIndex int) []Card {
 				return nonTrumps
 			}
 		}
-		return player.Hand
-	}
-
-	leadSuit := state.TrickSuit
-	if leadSuit == "" && len(state.TrickCards) > 0 {
-		leadSuit = state.TrickCards[0].Card.Suit
-	}
-
-	var sameSuitCards []Card
-	for _, c := range player.Hand {
-		if c.Suit == leadSuit {
-			sameSuitCards = append(sameSuitCards, c)
-		}
+		out := make([]Card, len(hand))
+		copy(out, hand)
+		return out
 	}
 
 	// Following lead suit
-	if len(sameSuitCards) > 0 {
-		if isTrumpContract(state.ActiveContract) {
-			trumpSuit := state.TrumpSuit
+	leadSuit := table[0].Card.Suit
+	var sameSuit []Card
+	for _, c := range hand {
+		if c.Suit == leadSuit {
+			sameSuit = append(sameSuit, c)
+		}
+	}
+
+	if len(sameSuit) > 0 {
+		if contract == ContractKoz {
 			trickWasTrumped := false
-			if leadSuit != trumpSuit {
-				for _, tc := range state.TrickCards {
-					if tc.Card.Suit == trumpSuit {
+			if leadSuit != trump {
+				for _, t := range table {
+					if t.Card.Suit == trump {
 						trickWasTrumped = true
 						break
 					}
 				}
 			}
-			// Yerdeki kağıda koz çakıldıysa açılan rengi yükseltme zorunluluğu yoktur
+			// If a trump was already played on a non-trump lead, no raise obligation on lead suit.
 			if !trickWasTrumped {
-				highestRank := 0
-				for _, tc := range state.TrickCards {
-					if tc.Card.Suit == leadSuit && tc.Card.Rank > highestRank {
-						highestRank = tc.Card.Rank
+				maxLeadRank := 0
+				for _, t := range table {
+					if t.Card.Suit == leadSuit && t.Card.Rank > maxLeadRank {
+						maxLeadRank = t.Card.Rank
 					}
 				}
-				var higherCards []Card
-				for _, c := range sameSuitCards {
-					if c.Rank > highestRank {
-						higherCards = append(higherCards, c)
+				var higher []Card
+				for _, c := range sameSuit {
+					if c.Rank > maxLeadRank {
+						higher = append(higher, c)
 					}
 				}
-				if len(higherCards) > 0 {
-					return higherCards
+				if len(higher) > 0 {
+					return higher
 				}
 			}
 		}
-		return sameSuitCards
+		return sameSuit
 	}
 
 	// Void in lead suit
-	if state.ActiveContract == ContractRifki {
-		for _, c := range player.Hand {
+	if contract == ContractRifki {
+		for _, c := range hand {
 			if c.Suit == Hearts && c.Rank == 13 {
 				return []Card{c}
 			}
 		}
-		return player.Hand
+		out := make([]Card, len(hand))
+		copy(out, hand)
+		return out
 	}
 
-	if state.ActiveContract == ContractKupaAlmaz {
+	if contract == ContractKupaAlmaz {
 		var hearts []Card
-		for _, c := range player.Hand {
+		for _, c := range hand {
 			if c.Suit == Hearts {
 				hearts = append(hearts, c)
 			}
@@ -464,305 +658,487 @@ func GetLegalMoves(state GameState, playerIndex int) []Card {
 		if len(hearts) > 0 {
 			return hearts
 		}
-		return player.Hand
+		out := make([]Card, len(hand))
+		copy(out, hand)
+		return out
 	}
 
-	if isTrumpContract(state.ActiveContract) {
-		trumpSuit := state.TrumpSuit
+	if contract == ContractKoz && trump != "" {
 		var trumps []Card
-		for _, c := range player.Hand {
-			if c.Suit == trumpSuit {
+		for _, c := range hand {
+			if c.Suit == trump {
 				trumps = append(trumps, c)
 			}
 		}
 		if len(trumps) > 0 {
-			highestTrumpRank := 0
-			hasTrumpOnTable := false
-			for _, tc := range state.TrickCards {
-				if tc.Card.Suit == trumpSuit {
-					hasTrumpOnTable = true
-					if tc.Card.Rank > highestTrumpRank {
-						highestTrumpRank = tc.Card.Rank
+			hasTableTrump := false
+			maxTableTrump := 0
+			for _, t := range table {
+				if t.Card.Suit == trump {
+					hasTableTrump = true
+					if t.Card.Rank > maxTableTrump {
+						maxTableTrump = t.Card.Rank
 					}
 				}
 			}
-			if hasTrumpOnTable {
+			if hasTableTrump {
 				var higherTrumps []Card
-				for _, t := range trumps {
-					if t.Rank > highestTrumpRank {
-						higherTrumps = append(higherTrumps, t)
+				for _, tc := range trumps {
+					if tc.Rank > maxTableTrump {
+						higherTrumps = append(higherTrumps, tc)
 					}
 				}
 				if len(higherTrumps) > 0 {
 					return higherTrumps
 				}
-				// Yerdeki kozu geçemese bile elde koz varsa koz atmak zorunludur
+				// Even if unable to beat table trump, MUST still play a trump.
 				return trumps
 			}
 			return trumps
 		}
 	}
 
-	return player.Hand
+	out := make([]Card, len(hand))
+	copy(out, hand)
+	return out
 }
 
-func isTrumpContract(contract string) bool {
-	return strings.HasPrefix(contract, "KOZ_")
+// ExplainIllegalMove returns a clear Turkish explanation if card cannot be played.
+func ExplainIllegalMove(state *GameState, playerIndex int, card Card) string {
+	legal := GetLegalMoves(state, playerIndex)
+	for _, c := range legal {
+		if c.Suit == card.Suit && c.Rank == card.Rank {
+			return ""
+		}
+	}
+	contract := currentContractVal(state)
+	trump := trumpSuitVal(state)
+	hand := state.Hands[playerIndex]
+
+	if len(state.Table) == 0 {
+		if contract == ContractKoz && !state.TrumpBroken && card.Suit == trump {
+			return "Koz çıkmadan koz ile oyuna başlanamaz!"
+		}
+		if (contract == ContractKupaAlmaz || contract == ContractRifki) && !state.HeartsBroken && card.Suit == Hearts {
+			return "Kupa çıkmadan kupa ile oyuna başlanamaz!"
+		}
+	} else {
+		leadSuit := state.Table[0].Card.Suit
+		hasLead := false
+		for _, c := range hand {
+			if c.Suit == leadSuit {
+				hasLead = true
+				break
+			}
+		}
+		if hasLead {
+			if card.Suit != leadSuit {
+				return fmt.Sprintf("Lütfen açılan renk (%s) kartı oynayın.", suitName(leadSuit))
+			}
+			trickWasTrumped := false
+			if leadSuit != trump {
+				for _, t := range state.Table {
+					if t.Card.Suit == trump {
+						trickWasTrumped = true
+						break
+					}
+				}
+			}
+			if contract == ContractKoz && !trickWasTrumped {
+				return fmt.Sprintf("Koz oyununda yerdeki %s kartını yükseltmek zorundasınız.", suitName(leadSuit))
+			}
+		} else {
+			if contract == ContractRifki {
+				for _, c := range hand {
+					if c.Suit == Hearts && c.Rank == 13 {
+						return "Rıfkı oyununda açılan renk yoksa elinizdeki Kupa Papazı'nı (♥K) atmak zorundasınız."
+					}
+				}
+			}
+			if contract == ContractKupaAlmaz {
+				for _, c := range hand {
+					if c.Suit == Hearts {
+						return "Kupa Almaz oyununda açılan renk yoksa kupa atmak zorundasınız."
+					}
+				}
+			}
+			if contract == ContractKoz {
+				var trumps []Card
+				for _, c := range hand {
+					if c.Suit == trump {
+						trumps = append(trumps, c)
+					}
+				}
+				if len(trumps) > 0 {
+					hasTableTrump := false
+					maxTableTrump := 0
+					for _, t := range state.Table {
+						if t.Card.Suit == trump {
+							hasTableTrump = true
+							if t.Card.Rank > maxTableTrump {
+								maxTableTrump = t.Card.Rank
+							}
+						}
+					}
+					if hasTableTrump {
+						for _, tc := range trumps {
+							if tc.Rank > maxTableTrump {
+								return "Yerdeki kozu yükseltmek zorundasınız!"
+							}
+						}
+						return "Yerdeki kozu geçemeseniz bile elinizde koz olduğu için koz atmak zorundasınız!"
+					}
+					return fmt.Sprintf("Açılan renk elinizde yok; koz (%s) çakmak zorundasınız.", suitName(trump))
+				}
+			}
+		}
+	}
+	return "Bu kart kurallara göre şu anda oynanamaz."
 }
 
-// PlayCard plays a card for the current player
-func PlayCard(state *GameState, cardCard Card) bool {
-	legalMoves := GetLegalMoves(*state, state.CurrentPlayer)
-	isLegal := false
-	var chosen Card
-	for _, m := range legalMoves {
-		if m.Suit == cardCard.Suit && m.Rank == cardCard.Rank {
-			isLegal = true
-			chosen = m
+// PlayCard validates and executes a move for playerIndex.
+func PlayCard(state *GameState, playerIndex int, card Card) (bool, string) {
+	legal := GetLegalMoves(state, playerIndex)
+	valid := false
+	for _, c := range legal {
+		if c.Suit == card.Suit && c.Rank == card.Rank {
+			valid = true
 			break
 		}
 	}
-
-	if !isLegal {
-		return false
+	if !valid {
+		return false, ExplainIllegalMove(state, playerIndex, card)
 	}
 
-	// Remove card from player hand
-	player := &state.Players[state.CurrentPlayer]
-	var newHand []Card
-	cardRemoved := false
-	for _, c := range player.Hand {
-		if !cardRemoved && c.Suit == chosen.Suit && c.Rank == chosen.Rank {
-			cardRemoved = true
-			continue
+	hand := state.Hands[playerIndex]
+	idx := -1
+	for i, c := range hand {
+		if c.Suit == card.Suit && c.Rank == card.Rank {
+			idx = i
+			break
 		}
-		newHand = append(newHand, c)
 	}
-	player.Hand = newHand
-
-	if len(state.TrickCards) == 0 {
-		state.LeadPlayer = state.CurrentPlayer
-		state.TrickSuit = chosen.Suit
+	if idx >= 0 {
+		state.Hands[playerIndex] = append(hand[:idx], hand[idx+1:]...)
 	}
 
-	if isTrumpContract(state.ActiveContract) && chosen.Suit == state.TrumpSuit {
+	contract := currentContractVal(state)
+	trump := trumpSuitVal(state)
+	if contract == ContractKoz && card.Suit == trump {
 		state.TrumpBroken = true
 	}
-	if chosen.Suit == Hearts {
+	if card.Suit == Hearts {
 		state.HeartsBroken = true
 	}
 
-	state.TrickCards = append(state.TrickCards, TrickCard{
-		PlayerIndex: state.CurrentPlayer,
-		Card:        chosen,
-	})
+	state.Table = append(state.Table, TrickEntry{PlayerIndex: playerIndex, Card: card})
 
-	if len(state.TrickCards) == 4 {
-		winner := evaluateTrickWinner(*state)
-		trickCopy := make([]TrickCard, len(state.TrickCards))
-		copy(trickCopy, state.TrickCards)
-		state.TrickHistory = append(state.TrickHistory, trickCopy)
-		state.TricksTaken[winner]++
+	if len(state.Table) == 4 {
+		winnerIdx := state.Table[0].PlayerIndex
+		winningCard := state.Table[0].Card
+		leadSuit := state.Table[0].Card.Suit
 
-		for _, tc := range trickCopy {
-			c := tc.Card
+		for i := 1; i < 4; i++ {
+			t := state.Table[i]
+			c := t.Card
+			if trump != "" && c.Suit == trump && winningCard.Suit != trump {
+				winningCard = c
+				winnerIdx = t.PlayerIndex
+			} else if trump != "" && c.Suit == trump && winningCard.Suit == trump {
+				if c.Rank > winningCard.Rank {
+					winningCard = c
+					winnerIdx = t.PlayerIndex
+				}
+			} else if trump == "" || winningCard.suitEqualsNot(trump) {
+				if c.Suit == leadSuit && winningCard.Suit != leadSuit {
+					winningCard = c
+					winnerIdx = t.PlayerIndex
+				} else if c.Suit == winningCard.Suit && c.Rank > winningCard.Rank {
+					winningCard = c
+					winnerIdx = t.PlayerIndex
+				}
+			}
+		}
+
+		state.TricksTaken[winnerIdx]++
+		state.CurrentPlayer = winnerIdx
+
+		for _, t := range state.Table {
+			c := t.Card
 			if c.Suit == Hearts {
-				state.CurrentDealStats.HeartsTaken[winner]++
-				state.CurrentDealStats.HeartsCardsTaken[winner] = append(state.CurrentDealStats.HeartsCardsTaken[winner], c)
+				state.CurrentDealStats.HeartsTaken[winnerIdx]++
+				state.CurrentDealStats.HeartsCardsTaken[winnerIdx] = append(state.CurrentDealStats.HeartsCardsTaken[winnerIdx], c)
 				if c.Rank == 13 {
-					wCopy := winner
-					state.CurrentDealStats.RifkiTakenBy = &wCopy
+					w := winnerIdx
+					state.CurrentDealStats.RifkiTakenBy = &w
 				}
 			}
 			if c.Rank == 13 || c.Rank == 11 {
-				state.CurrentDealStats.KingsAndJacksTaken[winner]++
-				state.CurrentDealStats.KingsAndJacksCardsTaken[winner] = append(state.CurrentDealStats.KingsAndJacksCardsTaken[winner], c)
+				state.CurrentDealStats.KingsAndJacksTaken[winnerIdx]++
+				state.CurrentDealStats.KingsAndJacksCardsTaken[winnerIdx] = append(state.CurrentDealStats.KingsAndJacksCardsTaken[winnerIdx], c)
 			}
 			if c.Rank == 12 {
-				state.CurrentDealStats.QueensTaken[winner]++
-				state.CurrentDealStats.QueensCardsTaken[winner] = append(state.CurrentDealStats.QueensCardsTaken[winner], c)
+				state.CurrentDealStats.QueensTaken[winnerIdx]++
+				state.CurrentDealStats.QueensCardsTaken[winnerIdx] = append(state.CurrentDealStats.QueensCardsTaken[winnerIdx], c)
 			}
 		}
 
-		sortCardsDesc(state.CurrentDealStats.HeartsCardsTaken[winner])
-		sortCardsDesc(state.CurrentDealStats.KingsAndJacksCardsTaken[winner])
-		sortCardsDesc(state.CurrentDealStats.QueensCardsTaken[winner])
+		sortCardsDesc(state.CurrentDealStats.HeartsCardsTaken[winnerIdx])
+		sortCardsDesc(state.CurrentDealStats.KingsAndJacksCardsTaken[winnerIdx])
+		sortCardsDesc(state.CurrentDealStats.QueensCardsTaken[winnerIdx])
 
 		if state.TrickNumber == 12 || state.TrickNumber == 13 {
-			state.CurrentDealStats.LastTwoTricksTakers = append(state.CurrentDealStats.LastTwoTricksTakers, winner)
+			state.CurrentDealStats.LastTwoTricksTakers = append(state.CurrentDealStats.LastTwoTricksTakers, winnerIdx)
 		}
 
+		cardsCopy := make([]TrickEntry, 4)
+		copy(cardsCopy, state.Table)
 		state.LastCompletedTrick = &CompletedTrick{
+			ID:          nextID("trick"),
 			TrickNumber: state.TrickNumber,
-			Cards:       trickCopy,
-			WinnerIndex: winner,
+			Cards:       cardsCopy,
+			WinnerIndex: winnerIdx,
 		}
-
-		earlyEnd := checkEarlyTermination(state, winner)
-		state.CurrentPlayer = winner
-		state.LeadPlayer = winner
-		state.TrickCards = []TrickCard{}
-		state.TrickSuit = ""
+		state.Table = []TrickEntry{}
 		state.TrickNumber++
 
-		if earlyEnd || state.TrickNumber > 13 || len(state.Players[0].Hand) == 0 {
-			finalizeDeal(state)
+		totalQ := 0
+		totalKJ := 0
+		totalH := 0
+		for i := 0; i < 4; i++ {
+			totalQ += state.CurrentDealStats.QueensTaken[i]
+			totalKJ += state.CurrentDealStats.KingsAndJacksTaken[i]
+			totalH += state.CurrentDealStats.HeartsTaken[i]
+		}
+
+		if contract == ContractRifki && state.CurrentDealStats.RifkiTakenBy != nil {
+			FinalizeDeal(state)
+		} else if contract == ContractKizAlmaz && totalQ == 4 {
+			FinalizeDeal(state)
+		} else if contract == ContractErkekAlmaz && totalKJ == 8 {
+			FinalizeDeal(state)
+		} else if contract == ContractKupaAlmaz && totalH == 13 {
+			FinalizeDeal(state)
+		} else if state.TrickNumber > 13 {
+			FinalizeDeal(state)
 		}
 	} else {
 		state.CurrentPlayer = (state.CurrentPlayer + 1) % 4
 	}
 
-	return true
+	return true, ""
 }
 
-func evaluateTrickWinner(state GameState) int {
-	leadSuit := state.TrickSuit
-	if leadSuit == "" && len(state.TrickCards) > 0 {
-		leadSuit = state.TrickCards[0].Card.Suit
-	}
-	trumpSuit := state.TrumpSuit
-	isTrump := isTrumpContract(state.ActiveContract)
-
-	winnerIndex := state.TrickCards[0].PlayerIndex
-	winningCard := state.TrickCards[0].Card
-
-	for _, tc := range state.TrickCards[1:] {
-		c := tc.Card
-		if isTrump {
-			if c.Suit == trumpSuit {
-				if winningCard.Suit != trumpSuit || c.Rank > winningCard.Rank {
-					winningCard = c
-					winnerIndex = tc.PlayerIndex
-					continue
-				}
-			} else if winningCard.Suit != trumpSuit && c.Suit == leadSuit {
-				if c.Rank > winningCard.Rank {
-					winningCard = c
-					winnerIndex = tc.PlayerIndex
-				}
-			}
-		} else {
-			if c.Suit == leadSuit && winningCard.Suit == leadSuit {
-				if c.Rank > winningCard.Rank {
-					winningCard = c
-					winnerIndex = tc.PlayerIndex
-				}
-			}
-		}
-	}
-	return winnerIndex
+func (c Card) suitEqualsNot(s string) bool {
+	return c.Suit != s
 }
 
-func checkEarlyTermination(state *GameState, winnerIndex int) bool {
-	if state.ActiveContract == ContractRifki {
-		for _, tc := range state.TrickCards {
-			if tc.Card.Suit == Hearts && tc.Card.Rank == 13 {
-				state.Message = "Kupa Papazı (Rıfkı) alındı! El erken bitti."
-				return true
-			}
-		}
-	}
-	if state.ActiveContract == ContractKizAlmaz {
-		queenCount := 0
-		for _, q := range state.CurrentDealStats.QueensTaken {
-			queenCount += q
-		}
-		if queenCount >= 4 {
-			state.Message = "4 Kız da toplandı! El erken bitti."
-			return true
-		}
-	}
-	if state.ActiveContract == ContractErkekAlmaz {
-		kingJackCount := 0
-		for _, kj := range state.CurrentDealStats.KingsAndJacksTaken {
-			kingJackCount += kj
-		}
-		if kingJackCount >= 8 {
-			state.Message = "8 Papaz ve Vale toplandı! El erken bitti."
-			return true
-		}
-	}
-	if state.ActiveContract == ContractKupaAlmaz {
-		heartCount := 0
-		for _, h := range state.CurrentDealStats.HeartsTaken {
-			heartCount += h
-		}
-		if heartCount >= 13 {
-			state.Message = "Tüm Kupalar toplandı! El erken bitti."
-			return true
-		}
-	}
-	return false
-}
+// FinalizeDeal computes scores for the finished deal and advances phase.
+func FinalizeDeal(state *GameState) {
+	contract := currentContractVal(state)
+	var dealScores [4]int
 
-func finalizeDeal(state *GameState) {
-	switch state.ActiveContract {
+	switch contract {
 	case ContractElAlmaz:
 		for i := 0; i < 4; i++ {
-			state.Players[i].Score += state.TricksTaken[i] * -50
+			dealScores[i] = state.TricksTaken[i] * -50
 		}
 	case ContractKupaAlmaz:
 		for i := 0; i < 4; i++ {
-			state.Players[i].Score += state.CurrentDealStats.HeartsTaken[i] * -30
+			dealScores[i] = state.CurrentDealStats.HeartsTaken[i] * -30
 		}
 	case ContractErkekAlmaz:
 		for i := 0; i < 4; i++ {
-			state.Players[i].Score += state.CurrentDealStats.KingsAndJacksTaken[i] * -60
+			dealScores[i] = state.CurrentDealStats.KingsAndJacksTaken[i] * -60
 		}
 	case ContractKizAlmaz:
 		for i := 0; i < 4; i++ {
-			state.Players[i].Score += state.CurrentDealStats.QueensTaken[i] * -100
+			dealScores[i] = state.CurrentDealStats.QueensTaken[i] * -100
 		}
 	case ContractRifki:
 		if state.CurrentDealStats.RifkiTakenBy != nil {
 			idx := *state.CurrentDealStats.RifkiTakenBy
 			if idx >= 0 && idx < 4 {
-				state.Players[idx].Score += -320
+				dealScores[idx] = -320
 			}
 		}
 	case ContractSonIki:
 		for _, idx := range state.CurrentDealStats.LastTwoTricksTakers {
 			if idx >= 0 && idx < 4 {
-				state.Players[idx].Score += -180
+				dealScores[idx] += -180
 			}
 		}
-	default:
-		if isTrumpContract(state.ActiveContract) {
-			for i := 0; i < 4; i++ {
-				state.Players[i].Score += state.TricksTaken[i] * 50
-			}
+	case ContractKoz:
+		for i := 0; i < 4; i++ {
+			dealScores[i] = state.TricksTaken[i] * 50
 		}
 	}
 
-	if state.CurrentDeal >= state.TotalDeals {
-		state.Phase = "game_over"
+	for i := 0; i < 4; i++ {
+		state.Scores[i] += dealScores[i]
+	}
+
+	state.History = append(state.History, DealHistoryEntry{
+		DealNumber:       state.DealNumber,
+		Selector:         state.SelectorIndex,
+		Contract:         contract,
+		Scores:           dealScores,
+		CumulativeScores: state.Scores,
+	})
+
+	if state.DealNumber >= state.TotalDeals {
+		state.Phase = "GAME_END"
 	} else {
-		state.Phase = "deal_summary"
+		state.Phase = "DEAL_END"
 	}
 }
 
-// ChooseBotCard picks a legal card for a bot player
-func ChooseBotCard(state GameState, botIndex int) Card {
+// ChooseBotCard implements the master-level King AI heuristics.
+func ChooseBotCard(state *GameState, botIndex int) *Card {
 	legal := GetLegalMoves(state, botIndex)
 	if len(legal) == 0 {
-		return Card{}
+		return nil
 	}
-	rGen := rand.New(rand.NewSource(time.Now().UnixNano() + int64(botIndex)))
-	return legal[rGen.Intn(len(legal))]
-}
 
-// ChooseBotContract picks a contract for a bot when it's their turn to select
-func ChooseBotContract(state GameState, botIndex int) string {
-	counts := state.ContractCounts[botIndex]
-	contracts := []string{
-		ContractElAlmaz, ContractKupaAlmaz, ContractErkekAlmaz,
-		ContractKizAlmaz, ContractRifki, ContractSonIki,
-		ContractKozSpades, ContractKozHearts, ContractKozDiams, ContractKozClubs,
+	contract := currentContractVal(state)
+	trump := trumpSuitVal(state)
+	table := state.Table
+
+	if contract == ContractKoz {
+		if len(table) == 0 {
+			sorted := make([]Card, len(legal))
+			copy(sorted, legal)
+			sortCardsDesc(sorted)
+			c := sorted[0]
+			return &c
+		}
+		leadSuit := table[0].Card.Suit
+		winningSuit := leadSuit
+		maxRank := 0
+		for _, t := range table {
+			if t.Card.Suit == trump && winningSuit != trump {
+				winningSuit = trump
+				maxRank = t.Card.Rank
+			} else if t.Card.Suit == winningSuit && t.Card.Rank > maxRank {
+				maxRank = t.Card.Rank
+			}
+		}
+		var beaters []Card
+		for _, c := range legal {
+			if winningSuit == trump {
+				if c.Suit == trump && c.Rank > maxRank {
+					beaters = append(beaters, c)
+				}
+			} else {
+				if c.Suit == trump || (c.Suit == winningSuit && c.Rank > maxRank) {
+					beaters = append(beaters, c)
+				}
+			}
+		}
+		if len(beaters) > 0 {
+			sort.Slice(beaters, func(i, j int) bool { return beaters[i].Rank < beaters[j].Rank })
+			c := beaters[0]
+			return &c
+		}
+		sorted := make([]Card, len(legal))
+		copy(sorted, legal)
+		sort.Slice(sorted, func(i, j int) bool { return sorted[i].Rank < sorted[j].Rank })
+		c := sorted[0]
+		return &c
 	}
-	for _, c := range contracts {
-		if counts[c] < 2 {
-			return c
+
+	// Penalty contracts AI
+	if len(table) == 0 {
+		var safe []Card
+		for _, c := range legal {
+			if c.Rank <= 10 {
+				safe = append(safe, c)
+			}
+		}
+		if len(safe) > 0 {
+			sort.Slice(safe, func(i, j int) bool { return safe[i].Rank < safe[j].Rank })
+			c := safe[0]
+			return &c
+		}
+		sorted := make([]Card, len(legal))
+		copy(sorted, legal)
+		sort.Slice(sorted, func(i, j int) bool { return sorted[i].Rank < sorted[j].Rank })
+		c := sorted[0]
+		return &c
+	}
+
+	leadSuit := table[0].Card.Suit
+	var suitCards []Card
+	for _, c := range legal {
+		if c.Suit == leadSuit {
+			suitCards = append(suitCards, c)
 		}
 	}
-	return ContractKozSpades
+	if len(suitCards) > 0 {
+		maxLead := 0
+		for _, t := range table {
+			if t.Card.Suit == leadSuit && t.Card.Rank > maxLead {
+				maxLead = t.Card.Rank
+			}
+		}
+		var underplay []Card
+		for _, c := range suitCards {
+			if c.Rank <= maxLead {
+				underplay = append(underplay, c)
+			}
+		}
+		if len(underplay) > 0 {
+			sortCardsDesc(underplay)
+			c := underplay[0]
+			return &c
+		}
+		sort.Slice(suitCards, func(i, j int) bool { return suitCards[i].Rank < suitCards[j].Rank })
+		if len(table) == 3 {
+			c := suitCards[len(suitCards)-1]
+			return &c
+		}
+		c := suitCards[0]
+		return &c
+	}
+
+	// Void / defos: dump highest danger card first
+	switch contract {
+	case ContractRifki:
+		for _, c := range legal {
+			if c.Suit == Hearts && c.Rank == 13 {
+				cc := c
+				return &cc
+			}
+		}
+	case ContractKizAlmaz:
+		for _, c := range legal {
+			if c.Rank == 12 {
+				cc := c
+				return &cc
+			}
+		}
+	case ContractErkekAlmaz:
+		for _, c := range legal {
+			if c.Rank == 13 || c.Rank == 11 {
+				cc := c
+				return &cc
+			}
+		}
+	case ContractKupaAlmaz:
+		for _, c := range legal {
+			if c.Suit == Hearts {
+				cc := c
+				return &cc
+			}
+		}
+	}
+
+	sorted := make([]Card, len(legal))
+	copy(sorted, legal)
+	sortCardsDesc(sorted)
+	c := sorted[0]
+	return &c
 }
+
+// unused helper anchor for future seed support
+var _ = rng
