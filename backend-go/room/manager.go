@@ -13,40 +13,77 @@ import (
 )
 
 type Player struct {
-	ClientID          string      `json:"-"`
-	Name              string      `json:"name"`
-	SeatIndex         int         `json:"seatIndex"`
-	Connected         bool        `json:"connected"`
-	IsBot             bool        `json:"isBot"`
-	disconnectTimer   *time.Timer `json:"-"`
+	ClientID        string      `json:"-"`
+	Name            string      `json:"name"`
+	SeatIndex       int         `json:"seatIndex"`
+	Connected       bool        `json:"connected"`
+	IsBot           bool        `json:"isBot"`
+	disconnectTimer *time.Timer `json:"-"`
+}
+
+type ChatMessage struct {
+	Sender string `json:"sender"`
+	Text   string `json:"text"`
+	Time   string `json:"time"`
+	System bool   `json:"system,omitempty"`
 }
 
 type Room struct {
-	Mu           sync.Mutex
-	RoomID       string            `json:"roomId"`
-	HostClientID string            `json:"-"`
-	TotalDeals   int               `json:"totalDeals"`
-	Status       string            `json:"status"` // WAITING, PLAYING, FINISHED
-	Players      []*Player         `json:"players"`
-	GameState    *engine.GameState `json:"gameState"`
-	botTimer     *time.Timer
+	Mu             sync.Mutex
+	RoomID         string            `json:"roomId"`
+	HostClientID   string            `json:"-"`
+	Visibility     string            `json:"visibility"` // public | private
+	TotalDeals     int               `json:"totalDeals"`
+	Status         string            `json:"status"` // WAITING, PLAYING, FINISHED
+	Players        []*Player         `json:"players"`
+	ChatHistory    []ChatMessage     `json:"chatHistory"`
+	GameState      *engine.GameState `json:"gameState"`
+	leagueRecorded bool
+	botTimer       *time.Timer
 }
 
 type PublicRoomInfo struct {
 	RoomID      string `json:"roomId"`
 	PlayerCount int    `json:"playerCount"`
+	MaxPlayers  int    `json:"maxPlayers"`
 	TotalDeals  int    `json:"totalDeals"`
 	HostName    string `json:"hostName"`
+	Visibility  string `json:"visibility"`
 }
 
 type Manager struct {
-	mu    sync.RWMutex
-	rooms map[string]*Room
+	mu        sync.RWMutex
+	rooms     map[string]*Room
+	onGameEnd func(*Room)
 }
 
 func NewManager() *Manager {
 	return &Manager{
 		rooms: make(map[string]*Room),
+	}
+}
+
+func (m *Manager) SetOnGameEnd(fn func(*Room)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onGameEnd = fn
+}
+
+func (m *Manager) notifyIfGameEnded(r *Room) {
+	r.Mu.Lock()
+	shouldNotify := r.GameState != nil && r.GameState.Phase == "GAME_END" && !r.leagueRecorded
+	if shouldNotify {
+		r.leagueRecorded = true
+	}
+	r.Mu.Unlock()
+
+	if shouldNotify {
+		m.mu.RLock()
+		cb := m.onGameEnd
+		m.mu.RUnlock()
+		if cb != nil {
+			cb(r)
+		}
 	}
 }
 
@@ -77,7 +114,7 @@ func (m *Manager) GetPublicRooms() []PublicRoomInfo {
 	out := make([]PublicRoomInfo, 0)
 	for _, r := range m.rooms {
 		r.Mu.Lock()
-		if r.Status == "WAITING" {
+		if r.Status == "WAITING" && r.Visibility != "private" {
 			hostName := "Oyuncu 1"
 			if len(r.Players) > 0 && r.Players[0].Name != "" {
 				hostName = r.Players[0].Name
@@ -85,8 +122,10 @@ func (m *Manager) GetPublicRooms() []PublicRoomInfo {
 			out = append(out, PublicRoomInfo{
 				RoomID:      r.RoomID,
 				PlayerCount: len(r.Players),
+				MaxPlayers:  4,
 				TotalDeals:  r.TotalDeals,
 				HostName:    hostName,
+				Visibility:  r.Visibility,
 			})
 		}
 		r.Mu.Unlock()
@@ -94,12 +133,15 @@ func (m *Manager) GetPublicRooms() []PublicRoomInfo {
 	return out
 }
 
-func (m *Manager) CreateRoom(hostClientID, playerName string, totalDeals int) *Room {
+func (m *Manager) CreateRoom(hostClientID, playerName string, totalDeals int, visibility string) *Room {
 	if playerName == "" {
 		playerName = "Oyuncu 1"
 	}
 	if totalDeals != 8 {
 		totalDeals = 20
+	}
+	if visibility != "private" {
+		visibility = "public"
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -107,14 +149,48 @@ func (m *Manager) CreateRoom(hostClientID, playerName string, totalDeals int) *R
 	room := &Room{
 		RoomID:       code,
 		HostClientID: hostClientID,
+		Visibility:   visibility,
 		TotalDeals:   totalDeals,
 		Status:       "WAITING",
 		Players: []*Player{
 			{ClientID: hostClientID, Name: playerName, SeatIndex: 0, Connected: true, IsBot: false},
 		},
+		ChatHistory: []ChatMessage{},
 	}
 	m.rooms[code] = room
 	return room
+}
+
+func (m *Manager) AddChatMessage(roomID, sender, text string, system bool) *ChatMessage {
+	r := m.GetRoom(roomID)
+	if r == nil {
+		return nil
+	}
+	msg := ChatMessage{
+		Sender: sender,
+		Text:   text,
+		Time:   time.Now().Format("15:04"),
+		System: system,
+	}
+	r.Mu.Lock()
+	r.ChatHistory = append(r.ChatHistory, msg)
+	if len(r.ChatHistory) > 100 {
+		r.ChatHistory = r.ChatHistory[len(r.ChatHistory)-100:]
+	}
+	r.Mu.Unlock()
+	return &msg
+}
+
+func (m *Manager) GetChatHistory(roomID string) []ChatMessage {
+	r := m.GetRoom(roomID)
+	if r == nil {
+		return []ChatMessage{}
+	}
+	r.Mu.Lock()
+	defer r.Mu.Unlock()
+	out := make([]ChatMessage, len(r.ChatHistory))
+	copy(out, r.ChatHistory)
+	return out
 }
 
 func (m *Manager) JoinRoom(roomID, clientID, playerName string) (*Room, int, error) {
@@ -314,7 +390,7 @@ func (m *Manager) StartRoomWithBots(roomID, hostClientID string, hostSeat int, t
 		})
 	}
 
-	if totalDeals != 8 {
+	if totalDeals != 8 && totalDeals != 20 {
 		totalDeals = r.TotalDeals
 	}
 	if totalDeals != 8 {
@@ -322,6 +398,7 @@ func (m *Manager) StartRoomWithBots(roomID, hostClientID string, hostSeat int, t
 	}
 	r.TotalDeals = totalDeals
 	r.Status = "PLAYING"
+	r.leagueRecorded = false
 	gs := engine.NewGame(totalDeals)
 	engine.StartNewDeal(gs)
 	for _, p := range r.Players {
@@ -359,20 +436,24 @@ func (m *Manager) HandlePlayCard(roomID string, seatIndex int, card engine.Card)
 		return nil, errors.New("Oda bulunamadı.")
 	}
 	r.Mu.Lock()
-	defer r.Mu.Unlock()
 	if r.GameState == nil {
+		r.Mu.Unlock()
 		return nil, errors.New("Oyun durumu bulunamadı.")
 	}
 	if r.GameState.Phase != "PLAYING" {
+		r.Mu.Unlock()
 		return nil, errors.New("Şu an oyun oynama aşamasında değil.")
 	}
 	if r.GameState.CurrentPlayer != seatIndex {
+		r.Mu.Unlock()
 		return nil, errors.New("Sıra sizde değil.")
 	}
 	ok, msg := engine.PlayCard(r.GameState, seatIndex, card)
+	r.Mu.Unlock()
 	if !ok {
 		return nil, errors.New(msg)
 	}
+	m.notifyIfGameEnded(r)
 	return r, nil
 }
 
@@ -386,6 +467,10 @@ func (m *Manager) NextDeal(roomID string) (*Room, error) {
 	if r.GameState == nil {
 		return nil, errors.New("Oyun durumu bulunamadı.")
 	}
+	if r.GameState.Phase == "CONTRACT_SELECTION" {
+		// Already advanced by another player (idempotent).
+		return r, nil
+	}
 	if r.GameState.Phase != "DEAL_END" {
 		return nil, errors.New("Yeni ele geçmek için mevcut elin bitmesi gerekiyor.")
 	}
@@ -397,6 +482,8 @@ func (m *Manager) ProcessBotTurnsIfNeeded(r *Room, broadcastFn func(*Room)) {
 	if r == nil || broadcastFn == nil {
 		return
 	}
+	m.notifyIfGameEnded(r)
+
 	r.Mu.Lock()
 	if r.Status != "PLAYING" || r.GameState == nil {
 		r.Mu.Unlock()
@@ -455,6 +542,7 @@ func (m *Manager) ProcessBotTurnsIfNeeded(r *Room, broadcastFn func(*Room)) {
 			return
 		}
 		r.Mu.Unlock()
+		m.notifyIfGameEnded(r)
 		broadcastFn(r)
 		m.ProcessBotTurnsIfNeeded(r, broadcastFn)
 	})
@@ -463,7 +551,6 @@ func (m *Manager) ProcessBotTurnsIfNeeded(r *Room, broadcastFn func(*Room)) {
 
 type maskedCard map[string]any
 
-// GetMaskedState builds a JSON-safe gameState for viewerSeat with other seats' hands masked.
 func (m *Manager) GetMaskedState(r *Room, viewerSeat int) map[string]any {
 	r.Mu.Lock()
 	defer r.Mu.Unlock()
@@ -505,7 +592,11 @@ func (m *Manager) RoomSummary(r *Room) map[string]any {
 	r.Mu.Lock()
 	defer r.Mu.Unlock()
 	players := make([]map[string]any, 0, len(r.Players))
+	hostSeat := 0
 	for _, p := range r.Players {
+		if p.ClientID == r.HostClientID {
+			hostSeat = p.SeatIndex
+		}
 		players = append(players, map[string]any{
 			"seatIndex": p.SeatIndex,
 			"name":      p.Name,
@@ -516,7 +607,9 @@ func (m *Manager) RoomSummary(r *Room) map[string]any {
 	return map[string]any{
 		"roomId":     r.RoomID,
 		"status":     r.Status,
+		"visibility": r.Visibility,
 		"totalDeals": r.TotalDeals,
+		"hostSeat":   hostSeat,
 		"players":    players,
 	}
 }
